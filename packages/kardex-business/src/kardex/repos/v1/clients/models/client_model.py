@@ -26,6 +26,7 @@ class BaseClient(BaseModel):
     group: str = ""
     coordinates: Coordinates | None = None
     personalReferences: list[PersonalReference] = []
+    usePreferredPrice: bool = True
     defaultPriceLevel: int = 1
 
 
@@ -47,6 +48,7 @@ class UpdateClient(BaseModel):
     group: str | None = None
     coordinates: Coordinates | None = None
     personalReferences: list[PersonalReference] | None = None
+    usePreferredPrice: bool | None = None
     defaultPriceLevel: int | None = None
 
 

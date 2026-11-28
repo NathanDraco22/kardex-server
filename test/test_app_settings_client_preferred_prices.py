@@ -3,7 +3,12 @@ from kardex.repos.v1.app_settings.models.app_setting_model import (
     CreateAppSetting,
     UpdateAppSetting,
 )
-from kardex.repos.v1.clients.models.client_model import CreateClient, UpdateClient
+from kardex.repos.v1.clients.models.client_model import (
+    BaseClient,
+    ClientInDb,
+    CreateClient,
+    UpdateClient,
+)
 
 
 def test_client_preferred_prices_defaults_true():
@@ -38,11 +43,33 @@ def test_client_preferred_prices_serializes_in_settings():
     assert payload["useClientPreferredPrices"] is False
 
 
-def test_update_client_accepts_no_preference_level():
-    patch = UpdateClient(defaultPriceLevel=-1)
-    assert patch.model_dump(exclude_unset=True) == {"defaultPriceLevel": -1}
+def test_base_client_defaults_to_preferred_price_true():
+    client = BaseClient(name="Cliente")
+    assert client.usePreferredPrice is True
+    assert client.defaultPriceLevel == 1
 
 
-def test_create_client_defaults_to_price_level_one():
+def test_legacy_client_document_without_flag_defaults_to_true():
+    client = ClientInDb.model_validate(
+        {
+            "id": "legacy",
+            "name": "Cliente legacy",
+            "createdAt": 1700000000000,
+        }
+    )
+    assert client.usePreferredPrice is True
+    assert client.defaultPriceLevel == 1
+
+
+def test_update_client_preferred_price_false_serializes_false():
+    patch = UpdateClient(usePreferredPrice=False, defaultPriceLevel=1)
+    assert patch.model_dump(exclude_unset=True) == {
+        "usePreferredPrice": False,
+        "defaultPriceLevel": 1,
+    }
+
+
+def test_create_client_defaults_to_price_level_one_and_preference_true():
     client = CreateClient(name="Cliente")
+    assert client.usePreferredPrice is True
     assert client.defaultPriceLevel == 1

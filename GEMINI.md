@@ -1091,13 +1091,13 @@ Extraer las reglas de anulación de facturas y recibos a policies puras, reutili
 
 ## Fecha: 2026-11-28 — Precios preferenciales de cliente opcionales
 ### Objetivo
-Persistir la bandera global `useClientPreferredPrices` para que el frontend pueda aplicar el nivel de precio del cliente (`1..4`) de forma opcional, usando `-1` como “Sin Preferencia”. Sin migración de datos ni lógica de repreciso en el backend.
+Persistir la bandera global `useClientPreferredPrices` y la decisión por cliente (`usePreferredPrice` + `defaultPriceLevel`) para que el frontend pueda aplicar el nivel de precio (`1..4`) de forma opcional. Sin migración de datos ni lógica de repreciso en el backend.
 
 ### Resumen de Implementación
-1. **`BaseAppSetting`:** agrega `useClientPreferredPrices: bool = True`, de modo que los documentos y clientes existentes conservan el comportamiento actual.
+1. **`BaseAppSetting`:** agrega `useClientPreferredPrices: bool = True`, de modo que los documentos existentes conservan el comportamiento actual.
 2. **`UpdateAppSetting`:** agrega `useClientPreferredPrices: bool | None = None` para PATCH parcial.
-3. **Clientes:** no se modifica el modelo; `defaultPriceLevel` sigue siendo `int` con default `1` para documentos históricos y acepta `-1` en `UpdateClient`.
-4. **Tests:** nuevo `test/test_app_settings_client_preferred_prices.py` cubre default `True`, lectura legacy, PATCH parcial, serialización y `UpdateClient(defaultPriceLevel=-1)`.
-5. **Documentación:** `wiki/modules/app_settings.md` agrega la fila de `useClientPreferredPrices` a la tabla de parámetros.
-6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido **26 passed**; suite completa **471 passed**.
+3. **Clientes:** `BaseClient` agrega `usePreferredPrice: bool = True` (legacy sin campo = `true`); `UpdateClient` agrega `usePreferredPrice: bool | None = None` para conservar `false`; `defaultPriceLevel` sigue siendo `int = 1`. “Sin Preferencia” se representa como `usePreferredPrice = False` + nivel `1`.
+4. **Tests:** `test/test_app_settings_client_preferred_prices.py` cubre defaults de settings y cliente, lectura legacy, PATCH parcial, serialización y `UpdateClient(usePreferredPrice=False, defaultPriceLevel=1)`.
+5. **Documentación:** `wiki/modules/app_settings.md` describe `useClientPreferredPrices` y la nueva semántica de `usePreferredPrice`.
+6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido **8 passed**; suite completa **473 passed**; frontend `flutter test` **492 passed** y sin errores de runtime tras hot restart.
 7. **Sin commit.** La sincronización `main` → `lite` queda pendiente para el lote final por decisión del usuario.
