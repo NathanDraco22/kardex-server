@@ -1101,3 +1101,36 @@ Persistir la bandera global `useClientPreferredPrices` y la decisión por client
 5. **Documentación:** `wiki/modules/app_settings.md` describe `useClientPreferredPrices` y la nueva semántica de `usePreferredPrice`.
 6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido **8 passed**; suite completa **473 passed**; frontend `flutter test` **492 passed** y sin errores de runtime tras hot restart.
 7. **Sin commit.** La sincronización `main` → `lite` queda pendiente para el lote final por decisión del usuario.
+
+---
+
+## Fecha: 2026-11-28 — Movimientos de caja sin turnos
+### Objetivo
+Permitir registrar y anular movimientos de caja cuando la funcionalidad de turnos está apagada (`useShifts = false`), manteniendo intacto el flujo con turnos y sin migrar datos históricos.
+
+### Resumen de Implementación
+1. **Modelo:** `BaseShiftCashMovement.shiftId` y `CreateShiftCashMovement.shiftId` pasan a `str | None = None`; un `field_validator` normaliza `""`/espacios a `None`. `createdBy` sigue obligatorio.
+2. **Policy:** `AppSettingsPolicy.use_shifts` (default `False` sin settings) y `CashMovementPolicy` (`core/policies/cash_movements/`) con `requires_open_shift`, `link_decision(shift_id)` y `standalone_deletion_decision(...)`. Las decisiones reutilizan `PolicyDecision` frozen.
+3. **Creación:** `process_cash_movement` consulta `AppSettingsTool`; con turnos activos exige `shiftId` (`InvalidOperation`) y, si llega uno, ejecuta `validate_shift_link(..., require_open=True)` sin importar la bandera. Con turnos apagados crea con `shiftId = null` anclado a `branchId` + `createdBy`.
+4. **Anulación:** el movimiento con `shiftId` conserva la validación de turno abierto; sin `shiftId` solo permite al creador, al usuario `root` o a un rol `Admin`. Nueva excepción `CashMovementDeletionForbidden` mapeada a HTTP 403.
+5. **Auth:** el middleware guarda `auth_user_role` desde `user.userRole.name`; router y controller DELETE propagan `auth_user_id` y `auth_user_role`.
+6. **Tests:** `test/test_cash_movements.py` cubre policy, normalización de `shiftId`, rechazo con turnos activos, validación de turno y anulación standalone. Dirigidos `test_cash_movements.py`, `test_reports_cash_movements.py`, `test_shifts.py` y `test_app_settings_policy.py`: **51 passed**. `ruff check` filtrado y `ty check` sin issues.
+7. **Sin migración:** los documentos históricos con `shiftId` siguen validando y anulándose con la regla del turno. El índice existente `(branchId, createdBy.id, createdAt)` cubre las consultas standalone.
+8. **Sincronización `main` → `lite`:** el backend es compartido; `lite` hereda el cambio al hacer `git merge main`. No se agregó endpoint ni colección nueva.
+9. **Sin commit.** Cambios locales en la rama `main`.
+
+### Corrección de auditoría (2026-11-28)
+1. **Filtro standalone:** `ShiftCashMovementFilterParams` agrega `standaloneOnly: bool = False`; `ShiftCashMovementsCollection.fetch_all_shift_cash_movements` filtra `shiftId` nulo/ausente/vacío solo cuando la bandera es `True`, sin alterar la consulta normal por turno.
+2. **Anulación sin IO de settings:** `delete_cash_movement` ya no consulta `AppSettingsTool` para movimientos sin turno; usa `CashMovementPolicy()` con defaults conservadores. `CashMovementPolicy.__init__` acepta `settings=None`.
+3. **Modelo:** la normalización de `shiftId` vacío se deduplicó con `Annotated[str | None, BeforeValidator(...)]`, compartido por `BaseShiftCashMovement` y `CreateShiftCashMovement`.
+4. **Tests:** `test/test_cash_movements.py` agrega creación standalone permitida, anulación standalone para creador/Admin/root, rechazo de turno cerrado y serialización con `shiftId=None`; `test/test_reports_cash_movements.py` parametriza el reporte con/sin turno. Dirigidos: **58 passed**; `ruff check` y `ty check` sin issues.
+5. **Sin commit.** Cambios locales en la rama `main`.
+
+### Ajuste de requisito: lista por usuario (2026-11-28)
+1. **Se eliminó `standaloneOnly`** de `ShiftCashMovementFilterParams` y el `$or` por `shiftId` de `ShiftCashMovementsCollection.fetch_all_shift_cash_movements`. La consulta vuelve a filtrar por `shiftId` solo cuando llega explícitamente.
+2. **Consulta por usuario:** una consulta con `createdBy` (y sucursal/fechas) devuelve movimientos con y sin turno; ya no se excluyen por `shiftId`. Se mantienen las reglas de creación (`useShifts`) y anulación (por `movement.shiftId`).
+3. **Tests:** se agregaron `test_filter_params_by_created_by_do_not_restrict_shift_id` y `test_repository_created_by_query_does_not_send_shift_filter`; se retiró cualquier validación de `standaloneOnly`. Dirigidos: **60 passed**; `ruff check` y `ty check` sin issues.
+4. **Sin commit.** Cambios locales en la rama `main`.
+
+### Nota de vigencia (2026-11-28)
+Las menciones históricas a `standaloneOnly` quedan obsoletas. La consulta por `createdBy` devuelve movimientos con y sin turno; el filtro por `shiftId` solo se aplica si llega explícitamente. La anulación sigue dependiendo del `shiftId` de cada movimiento.

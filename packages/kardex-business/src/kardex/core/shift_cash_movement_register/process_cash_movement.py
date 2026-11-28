@@ -1,4 +1,5 @@
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.policies import CashMovementPolicy
 from kardex.core.shift_register.validate_shift_link import validate_shift_link
 from kardex.repos.v1.expenses import CreateExpense, ExpensesRepository
 from kardex.repos.v1.shift_cash_movements import (
@@ -8,6 +9,7 @@ from kardex.repos.v1.shift_cash_movements import (
 from kardex.services import MongoService
 from kardex.services.mongo_collections.v1 import ShiftCashMovementsCollection
 from kardex.tools import InvalidOperation, TimeTools, UuidTool
+from kardex.tools.app_settings_tool import AppSettingsTool
 
 
 async def process_cash_movement(
@@ -21,7 +23,19 @@ async def process_cash_movement(
     if create_movement.registerAsExpense and create_movement.type != "out":
         raise InvalidOperation("Only cash-out movements can be registered as an expense.")
 
-    await validate_shift_link(create_movement.shiftId, create_movement.branchId)
+    settings = await AppSettingsTool().get_current_app_settings()
+    decision = CashMovementPolicy(settings).link_decision(create_movement.shiftId)
+    if not decision.allowed:
+        raise InvalidOperation(
+            decision.reason or "Cash movement requires an open shift."
+        )
+
+    if create_movement.shiftId is not None:
+        await validate_shift_link(
+            create_movement.shiftId,
+            create_movement.branchId,
+            require_open=True,
+        )
 
     mongo_client = MongoService().client
     movement_col = ShiftCashMovementsCollection.get_instance()

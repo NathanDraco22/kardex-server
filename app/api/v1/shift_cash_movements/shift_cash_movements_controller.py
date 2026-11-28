@@ -42,9 +42,17 @@ class ShiftCashMovementsController:
         return movement
 
     async def delete_shift_cash_movement_by_id(
-        self, movement_id: str
+        self,
+        movement_id: str,
+        *,
+        auth_user_id: str | None = None,
+        auth_user_role: str | None = None,
     ) -> ShiftCashMovementInDb:
-        return await delete_cash_movement(movement_id)
+        return await delete_cash_movement(
+            movement_id,
+            auth_user_id=auth_user_id,
+            auth_user_role=auth_user_role,
+        )
 
 
 shift_cash_movements_controller = ShiftCashMovementsController(

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from kardex.repos.v1.common.filter_params import ShiftCashMovementFilterParams
 from kardex.repos.v1.shift_cash_movements import (
@@ -42,7 +42,10 @@ async def get_shift_cash_movement_by_id(
 @shift_cash_movements_router.delete("/{movement_id}")
 async def delete_shift_cash_movement_by_id(
     movement_id: str,
+    req: Request,
 ) -> ShiftCashMovementInDb:
     return await shift_cash_movements_controller.delete_shift_cash_movement_by_id(
-        movement_id
+        movement_id,
+        auth_user_id=getattr(req.state, "auth_user_id", None),
+        auth_user_role=getattr(req.state, "auth_user_role", None),
     )

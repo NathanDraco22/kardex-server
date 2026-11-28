@@ -37,6 +37,13 @@ class AppSettingsPolicy:
         self._settings = settings
 
     @property
+    def use_shifts(self) -> bool:
+        """Indica si la funcionalidad de turnos está habilitada."""
+        if self._settings is None:
+            return False
+        return self._settings.useShifts
+
+    @property
     def converted_order_shift_policy(self) -> ConvertedOrderShiftPolicy:
         """Resuelve cómo interactúa la conversión de órdenes con los turnos."""
         if self._settings is None or not self._settings.useShifts:

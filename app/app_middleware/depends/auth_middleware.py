@@ -47,3 +47,4 @@ def auth_middleware(req: Request):
 
     req.state.auth_user_id = user_id
     req.state.auth_username = user_payload.get("username", "")
+    req.state.auth_user_role = (user_payload.get("userRole") or {}).get("name")
