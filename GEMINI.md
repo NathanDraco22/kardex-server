@@ -1086,3 +1086,18 @@ Extraer las reglas de anulación de facturas y recibos a policies puras, reutili
 7. **Revisión:** revisor independiente **APROBADO CON MENORES**. Se agregaron casos de crédito parcial y efectivo con abonos, tests de regresión para turno sin `status`, aserciones de `session`/`client_id=None`, aserción estricta de `reason` en decisiones permitidas y precisión en la wiki sobre las etapas de recibos.
 8. **Verificación:** `ruff check` sin errores en los archivos del lote; `ty check` OK; `pytest` dirigido **76 passed**; suite completa **288 passed**. Sin levantar servicios ni tocar Mongo. Se detectaron 3 errores E402 preexistentes en `test/test_user_roles.py`, ajenos a este lote.
 9. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-11-28 — Precios preferenciales de cliente opcionales
+### Objetivo
+Persistir la bandera global `useClientPreferredPrices` para que el frontend pueda aplicar el nivel de precio del cliente (`1..4`) de forma opcional, usando `-1` como “Sin Preferencia”. Sin migración de datos ni lógica de repreciso en el backend.
+
+### Resumen de Implementación
+1. **`BaseAppSetting`:** agrega `useClientPreferredPrices: bool = True`, de modo que los documentos y clientes existentes conservan el comportamiento actual.
+2. **`UpdateAppSetting`:** agrega `useClientPreferredPrices: bool | None = None` para PATCH parcial.
+3. **Clientes:** no se modifica el modelo; `defaultPriceLevel` sigue siendo `int` con default `1` para documentos históricos y acepta `-1` en `UpdateClient`.
+4. **Tests:** nuevo `test/test_app_settings_client_preferred_prices.py` cubre default `True`, lectura legacy, PATCH parcial, serialización y `UpdateClient(defaultPriceLevel=-1)`.
+5. **Documentación:** `wiki/modules/app_settings.md` agrega la fila de `useClientPreferredPrices` a la tabla de parámetros.
+6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido **26 passed**; suite completa **471 passed**.
+7. **Sin commit.** La sincronización `main` → `lite` queda pendiente para el lote final por decisión del usuario.
