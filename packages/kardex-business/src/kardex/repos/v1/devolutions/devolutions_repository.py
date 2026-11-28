@@ -116,6 +116,17 @@ class DevolutionsRepository:
         models = [DevolutionInDb.model_validate(result) for result in results]
         return models
 
+    async def get_confirmed_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        return await self.devolutions_ds.get_confirmed_totals_by_user_and_date(
+            branch_id, user_id, start_date, end_date
+        )
+
     async def get_confirmed_devolutions_total(
         self, start_date: int, end_date: int
     ) -> int:

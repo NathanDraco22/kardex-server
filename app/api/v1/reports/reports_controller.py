@@ -1,5 +1,7 @@
+import asyncio
 import logging
 from datetime import datetime
+from typing import Any
 from kardex.tools import TimeTools
 from kardex.repos.v1.daily_summaries import (
     DailySummariesRepository,
@@ -14,6 +16,8 @@ from kardex.repos.v1.receipts import ReceiptsRepository
 from kardex.repos.v1.invoices import InvoicesRepository
 from kardex.repos.v1.expenses import ExpensesRepository
 from kardex.repos.v1.shift_cash_movements import ShiftCashMovementsRepository
+from kardex.repos.v1.devolutions import DevolutionsRepository
+from kardex.repos.v1.credit_notes import CreditNotesRepository
 from kardex.repos.v1.common.models import (
     InventoryBranchDetail,
     CommercialBranchDetail,
@@ -46,6 +50,8 @@ class ReportsController:
         self.invoices_repo = InvoicesRepository.get_instance()
         self.expenses_repo = ExpensesRepository.get_instance()
         self.shift_cash_movements_repo = ShiftCashMovementsRepository.get_instance()
+        self.devolutions_repo = DevolutionsRepository.get_instance()
+        self.credit_notes_repo = CreditNotesRepository.get_instance()
 
     async def get_general_report(
         self, params: ReportFilterParams
@@ -205,6 +211,32 @@ class ReportsController:
             logger.exception("No se pudieron consultar los movimientos de caja")
             shift_cash_movements = []
 
+        devolution_totals: dict[str, int] = {"total": 0, "count": 0}
+        credit_note_totals: dict[str, int] = {"total": 0, "count": 0}
+
+        if params.userId is not None:
+            devolutions_result, credit_notes_result = await asyncio.gather(
+                self.devolutions_repo.get_confirmed_totals_by_user_and_date(
+                    params.branchId,
+                    params.userId,
+                    params.startDate,
+                    params.endDate,
+                ),
+                self.credit_notes_repo.get_amount_totals_by_user_and_date(
+                    params.branchId,
+                    params.userId,
+                    params.startDate,
+                    params.endDate,
+                ),
+                return_exceptions=True,
+            )
+            devolution_totals = self._safe_totals_result(
+                devolutions_result, "devoluciones confirmadas"
+            )
+            credit_note_totals = self._safe_totals_result(
+                credit_notes_result, "notas de crédito de monto"
+            )
+
         return TotalsResult(
             branchId=params.branchId,
             invoices=invoices_totals,
@@ -213,7 +245,31 @@ class ReportsController:
             detailReceipts=detail_receipts,
             expenses=expenses,
             shiftCashMovements=shift_cash_movements,
+            devolutionTotal=devolution_totals["total"],
+            devolutionCount=devolution_totals["count"],
+            creditNoteTotal=credit_note_totals["total"],
+            creditNoteCount=credit_note_totals["count"],
         )
+
+    @staticmethod
+    def _safe_totals_result(result: Any, label: str) -> dict[str, int]:
+        if isinstance(result, BaseException):
+            logger.error(
+                "No se pudieron calcular los totales de %s: %s",
+                label,
+                result,
+                exc_info=result,
+            )
+            return {"total": 0, "count": 0}
+
+        if not isinstance(result, dict):
+            logger.error("Formato inesperado en los totales de %s: %r", label, result)
+            return {"total": 0, "count": 0}
+
+        return {
+            "total": int(result.get("total", 0)),
+            "count": int(result.get("count", 0)),
+        }
 
 
 reports_controller = ReportsController(

@@ -48,6 +48,18 @@ class CreditNotesDataSource:
         collection = CreditNotesCollection.get_instance()
         return await collection.delete_credit_note_by_id(credit_note_id)
 
+    async def get_amount_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        collection = CreditNotesCollection.get_instance()
+        return await collection.get_amount_totals_by_user_and_date(
+            branch_id, user_id, start_date, end_date
+        )
+
     async def get_credit_note_history(self, **kwargs) -> list[dict[str, Any]]:
         collection = CreditNotesCollection.get_instance()
         return await collection.fetch_history_credit_notes(**kwargs)

@@ -48,6 +48,18 @@ class DevolutionsDataSource:
         collection = DevolutionsCollection.get_instance()
         return await collection.fetch_history_devolutions(**kwargs)
 
+    async def get_confirmed_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        collection = DevolutionsCollection.get_instance()
+        return await collection.get_confirmed_totals_by_user_and_date(
+            branch_id, user_id, start_date, end_date
+        )
+
     async def get_confirmed_devolutions_total(
         self, start_date: int, end_date: int
     ) -> int:

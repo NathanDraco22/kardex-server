@@ -1134,3 +1134,20 @@ Permitir registrar y anular movimientos de caja cuando la funcionalidad de turno
 
 ### Nota de vigencia (2026-11-28)
 Las menciones históricas a `standaloneOnly` quedan obsoletas. La consulta por `createdBy` devuelve movimientos con y sin turno; el filtro por `shiftId` solo se aplica si llega explícitamente. La anulación sigue dependiendo del `shiftId` de cada movimiento.
+
+---
+
+## Fecha: 2026-11-28 — Reporte de arqueo de efectivo por usuario
+### Objetivo
+Extender el reporte de totales por rango (`GET /reports/total-results-by-date-range`) con los totales y cantidades de devoluciones confirmadas y notas de crédito de monto, para alimentar la nueva pantalla "Arqueo de Usuarios" del frontend sin una llamada adicional.
+
+### Resumen de Implementación
+1. **Respuesta (`app/api/v1/reports/responses.py`):** `TotalsResult` agrega `devolutionTotal`, `devolutionCount`, `creditNoteTotal` y `creditNoteCount`, todos con default `0` para no romper consumidores existentes.
+2. **Agregaciones Mongo:** `DevolutionsCollection.get_confirmed_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `status = "confirmed"` y `originalInvoicePaymentType != "credit"`; suma `total` y cuenta documentos. `CreditNotesCollection.get_amount_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `type = "amount"` y `status in ["approved", "confirmed", "applied"]`; suma `amount` y cuenta documentos. Ambas devuelven `{"total": 0, "count": 0}` sin filas.
+3. **Repositorios/datasources:** `DevolutionsRepository` y `CreditNotesRepository` exponen el método correspondiente y delegan en su datasource, que resuelve la colección de forma perezosa.
+4. **Controller:** `ReportsController` inyecta ambos repositorios y, cuando `params.userId` existe, los consulta en paralelo con `asyncio.gather(..., return_exceptions=True)`. Cada fallo se registra y se traduce de forma independiente a ceros, por lo que una agregación caída no tumba el reporte. Sin `userId` ambos bloques quedan en cero.
+5. **Tests:** nuevo `test/test_reports_user_arqueo.py` cubre inclusión de totales/cantidades con `userId`, ceros sin `userId` y fallo independiente de cada agregación. Dirigidos `test_reports_cash_movements.py`, `test_reports_user_arqueo.py`, `test_shifts.py`, `test_cash_movements.py` y `test_app_settings_policy.py`: **64 passed**.
+6. **Verificación:** `ruff check` sobre lo tocado y `ty check` completo sin issues.
+7. **Sincronización `main` → `lite`:** el backend es compartido; `lite` hereda el cambio con `git merge main`. No se agregó endpoint, colección ni índice nuevo.
+8. **Sin commit.** Cambios locales en la rama `main`.
+

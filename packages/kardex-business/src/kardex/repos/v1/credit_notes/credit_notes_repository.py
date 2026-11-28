@@ -108,6 +108,17 @@ class CreditNotesRepository:
             return None
         return CreditNoteInDb.model_validate(result)
 
+    async def get_amount_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        return await self.credit_notes_ds.get_amount_totals_by_user_and_date(
+            branch_id, user_id, start_date, end_date
+        )
+
     async def get_credit_note_history(self, **kwargs) -> list[CreditNoteInDb]:
         results = await self.credit_notes_ds.get_credit_note_history(**kwargs)
         return [CreditNoteInDb.model_validate(result) for result in results]
