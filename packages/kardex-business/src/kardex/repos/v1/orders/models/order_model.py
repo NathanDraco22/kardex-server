@@ -4,8 +4,9 @@ from kardex.repos.v1.common.models import (
     PaymentType,
     ClientInfo,
     UserInfo,
+    validate_sale_item_tracking,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 OrderStatus = Literal[
     "draft",
@@ -32,7 +33,10 @@ class BaseOrder(BaseModel):
 
 
 class CreateOrder(BaseOrder):
-    pass
+    @model_validator(mode="after")
+    def _validate_tracking(self) -> "CreateOrder":
+        validate_sale_item_tracking(self.saleItems)
+        return self
 
 
 class UpdateOrder(BaseModel):
@@ -43,6 +47,12 @@ class UpdateOrder(BaseModel):
     paymentType: PaymentType | None = None
     totalCost: int | None = None
     total: int | None = None
+
+    @model_validator(mode="after")
+    def _validate_tracking(self) -> "UpdateOrder":
+        if self.saleItems is not None:
+            validate_sale_item_tracking(self.saleItems)
+        return self
 
 
 class OrderInDb(BaseOrder):

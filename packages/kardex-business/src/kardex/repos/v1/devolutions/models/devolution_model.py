@@ -1,10 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from typing import Literal
 
 from kardex.repos.v1.common.models import (
     SaleItem,
     ClientInfo,
     UserInfo,
+    validate_sale_item_tracking,
 )
 
 DevolutionStatus = Literal["open", "confirmed", "cancelled", "applied"]
@@ -28,7 +29,10 @@ class BaseDevolution(BaseModel):
 
 
 class CreateDevolution(BaseDevolution):
-    pass
+    @model_validator(mode="after")
+    def _validate_tracking(self) -> "CreateDevolution":
+        validate_sale_item_tracking(self.returnedItems)
+        return self
 
 
 class UpdateDevolution(BaseModel):

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from kardex.repos.v1.common.models import (
     SaleItem,
@@ -10,6 +10,7 @@ from kardex.repos.v1.common.models import (
     UserInfo,
     OrderInfo,
     PaymentDetail,
+    validate_sale_item_tracking,
 )
 
 InvoiceStatus = Literal["draft", "open", "paid", "partiallyPaid", "cancelled"]
@@ -66,7 +67,10 @@ class BaseInvoice(BaseModel):
 
 
 class CreateInvoice(BaseInvoice):
-    pass
+    @model_validator(mode="after")
+    def _validate_tracking(self) -> "CreateInvoice":
+        validate_sale_item_tracking(self.saleItems)
+        return self
 
 
 class UpdateInvoice(BaseModel):

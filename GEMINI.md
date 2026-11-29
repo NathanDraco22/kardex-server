@@ -1,5 +1,22 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-11-29 (Vencimiento/Lote en Facturas e Identificador Único en Ventas)
+### Objetivo
+Permitir configurar en `AppSettings` si se capturan Fecha de Vencimiento/Lote en facturas e Identificador Único (UID) en ventas con alcance `none`, `all` o `some` (por producto), además de personalizar la etiqueta del identificador único. Vencimiento/Lote son informativos; el UID exige una unidad base y es único por documento.
+
+### Resumen Técnico
+- **AppSettings (`app_setting_model.py`):** `ProductFeatureScope = Literal["none", "all", "some"]` para `invoiceExpirationAndBatchMode` y `saleUniqueIdMode` (default `"none"`), más `saleUniqueIdLabel` (default `"UID"`, 1..32 chars) en `BaseAppSetting` y `UpdateAppSetting`.
+- **Product (`product_model.py`):** `trackExpirationAndBatchInInvoice: bool = False` y `trackUniqueIdInSale: bool = False` en `BaseProduct` y `UpdateProduct`.
+- **SaleItem (`sale_item.py`):** `expirationDate: str = ""` (máx. 12), `batchCode: str = ""` (máx. 64), `uniqueId: str = ""` (máx. 64). Las reglas estrictas viven en `validate_sale_item_tracking`, invocado por `CreateInvoice`, `CreateOrder`, `UpdateOrder`, `CreateCreditNote` y `CreateDevolution`; los modelos `*InDb` quedan tolerantes para documentos históricos.
+- **HoldSale:** `HoldSaleItem` guarda los tres campos y `validate_hold_sale_item_tracking` valida unidad base, formato y duplicados en `CreateHoldSale`/`UpdateHoldSale`.
+- **Sin índice:** se eliminó `IndexModel([("saleItems.uniqueId", 1)])`; la unicidad es por documento y no requiere índice. Vencimiento/Lote tampoco se indexan.
+- **Tests:** `test/test_invoice_item_tracking.py` (`8 passed`), incluidos `0+1`, `2-1`, factor 6, formato/longitudes y lectura de datos legacy.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest`: `522 passed`, con 1 fallo preexistente ajeno en `test_policies_public_api.py` (`CashMovementPolicy`).
+
 ## Fecha: 2026-11-29 (Bandera de auto-agregado por código en Terminal de Venta)
 ### Objetivo
 Persistir la bandera global `autoAddProductByCodeInTerminal` que el frontend usa para decidir si la Terminal de Venta agrega el producto al carrito cuando el texto escrito o escaneado coincide exactamente con su código, conservando el comportamiento actual por defecto (`True`) para los clientes existentes y los documentos legacy.
