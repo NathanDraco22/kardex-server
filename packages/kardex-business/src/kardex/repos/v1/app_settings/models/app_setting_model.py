@@ -16,6 +16,7 @@ class BaseAppSetting(BaseModel):
     defaultPaymentTermDays: int = 30
     useHoldSales: bool = True
     useQuickProductSearch: bool = False
+    autoAddProductByCodeInTerminal: bool = True
     currency: CurrencyCode = "NIO"
     secondaryCurrency: CurrencyCode = "USD"
     exchangeRate: float = Field(default=0.0, ge=0)
@@ -52,6 +53,7 @@ class UpdateAppSetting(BaseModel):
     defaultPaymentTermDays: int | None = None
     useHoldSales: bool | None = None
     useQuickProductSearch: bool | None = None
+    autoAddProductByCodeInTerminal: bool | None = None
     currency: CurrencyCode | None = None
     secondaryCurrency: CurrencyCode | None = None
     exchangeRate: float | None = Field(default=None, ge=0)

@@ -52,6 +52,7 @@ flowchart TD
 | `defaultPaymentTermDays` | `int` | `30` | Plazo predeterminado en días para facturas a crédito. |
 | `useHoldSales` | `bool` | `True` | Permite pausar y reanudar ventas pendientes (ventas en espera). |
 | `useQuickProductSearch` | `bool` | `False` | Abre el buscador rápido con botones de agregar y quitar cantidad al agregar productos en móvil (facturas, órdenes y cotizaciones). |
+| `autoAddProductByCodeInTerminal` | `bool` | `True` | Bandera global del frontend que permite que la Terminal de Venta agregue el producto al carrito cuando el texto escrito/escaneado coincide exactamente con su código. Apagada exige seleccionar el producto de la lista de resultados (el Enter con un único resultado sigue agregando). El backend solo persiste la bandera. |
 | `currency` | `Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]` | `"NIO"` | Moneda global del sistema. Define el símbolo visual usado en la app, tickets y reportes. No realiza conversión de montos. |
 | `secondaryCurrency` | `Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]` | `"USD"` | Moneda secundaria informativa del sistema. Se muestra junto a la moneda principal; no convierte montos ni modifica cálculos. |
 | `exchangeRate` | `float` | `0.0` | Tasa de cambio informativa: 1 unidad de la moneda secundaria equivale a `exchangeRate` unidades de la moneda principal. Debe ser mayor o igual a 0. |

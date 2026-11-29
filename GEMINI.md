@@ -1,5 +1,20 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-11-29 (Bandera de auto-agregado por código en Terminal de Venta)
+### Objetivo
+Persistir la bandera global `autoAddProductByCodeInTerminal` que el frontend usa para decidir si la Terminal de Venta agrega el producto al carrito cuando el texto escrito o escaneado coincide exactamente con su código, conservando el comportamiento actual por defecto (`True`) para los clientes existentes y los documentos legacy.
+
+### Resumen Técnico
+- **Setting:** `autoAddProductByCodeInTerminal` (bool, `True` por defecto) en `BaseAppSetting` y `UpdateAppSetting` (`bool | None = None`); los documentos legacy sin el campo se normalizan a `True`. No requiere migración.
+- **Alcance:** el backend solo persiste la bandera; la decisión de auto-agregado vive en `AppSettingsPolicy` del frontend y solo aplica a la Terminal de Venta. El flujo "Enter con un único resultado" no depende de esta bandera.
+- **Tests:** nuevo `test/test_app_settings_terminal_auto_add.py` con default, documento legacy, PATCH parcial y serialización.
+- **Wiki:** fila agregada en la tabla de campos de `wiki/modules/app_settings.md` junto a `useQuickProductSearch`.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_app_settings_terminal_auto_add.py`: `4 passed`.
+
 ## Fecha: 2026-11-27 (Bandera de dinero recibido en abonos)
 ### Objetivo
 Permitir que la app capture por separado el monto a abonar y el dinero recibido en el abono rápido, manteniendo el comportamiento histórico por defecto para los clientes existentes.
