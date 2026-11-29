@@ -16,6 +16,18 @@ class ShiftCashMovementsDataSource:
         collection = ShiftCashMovementsCollection.get_instance()
         return await collection.fetch_all_shift_cash_movements(**kwargs)
 
+    async def get_type_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = ShiftCashMovementsCollection.get_instance()
+        return await collection.get_type_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
+
     async def get_shift_cash_movement_by_id(
         self, movement_id: str, session: Any = None
     ) -> dict[str, Any] | None:

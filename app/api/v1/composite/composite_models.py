@@ -17,3 +17,26 @@ class ClientPendingInvoicesCompositeResponse(BaseModel):
     devolutions: list[DevolutionInDb]
     creditNotes: list[CreditNoteInDb]
     summary: PendingCheckoutSummary
+
+
+class UserCashArqueoSummaryResponse(BaseModel):
+    userId: str
+    cashInvoicesTotal: int = 0
+    cashInvoicesCount: int = 0
+    cashReceiptsTotal: int = 0
+    cashReceiptsCount: int = 0
+    cashInMovementsTotal: int = 0
+    cashInMovementsCount: int = 0
+    cashOutMovementsTotal: int = 0
+    cashOutMovementsCount: int = 0
+    devolutionTotal: int = 0
+    devolutionCount: int = 0
+    creditNoteTotal: int = 0
+    creditNoteCount: int = 0
+
+
+class UsersCashArqueoCompositeResponse(BaseModel):
+    branchId: str
+    startDate: int
+    endDate: int
+    users: list[UserCashArqueoSummaryResponse]

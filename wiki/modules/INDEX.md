@@ -50,6 +50,7 @@ real de `services/mongo_collections/v1/`.
 - `POST /credit-notes`, `POST /credit-notes/{id}/approve`, `POST /credit-notes/{id}/reject`, `GET /credit-notes/all/active`.
 - `POST /devolutions`, `PATCH /devolutions/confirm/{id}`, `PATCH /devolutions/cancel/{id}`, `GET /devolutions/all/active`.
 - `GET /composite/client-pending-invoices` (`clientId` + `branchId`).
+- `GET /composite/users-cash-arqueo` (`branchId` + `startDate` + `endDate` + `userIds` separados por coma).
 
 **Notas de dominio**
 

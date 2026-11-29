@@ -135,6 +135,52 @@ Arqueo completo de un turno en **una sola llamada** (evita 6 roundtrips: turno +
 
 ---
 
+### `GET /api/v1/composite/users-cash-arqueo`
+
+Arqueo consolidado de varios usuarios en una sola llamada. Devuelve **solo resúmenes** por usuario; los documentos completos se consultan bajo demanda con el reporte existente.
+
+- **Seguridad:** `auth_middleware` a nivel de `composite_router`.
+- **Query Parameters:**
+  - `branchId` (`str`, requerido).
+  - `startDate` (`int`, requerido, timestamp Unix ms).
+  - `endDate` (`int`, requerido, timestamp Unix ms).
+  - `userIds` (`str`, requerido): IDs separados por coma; se limpian, deduplican y rechazan si quedan vacíos (`422`).
+
+#### Respuesta JSON (`UsersCashArqueoCompositeResponse`):
+```json
+{
+  "branchId": "branch_1",
+  "startDate": 1732700000000,
+  "endDate": 1732786400000,
+  "users": [
+    {
+      "userId": "user_1",
+      "cashInvoicesTotal": 10000,
+      "cashInvoicesCount": 1,
+      "cashReceiptsTotal": 3000,
+      "cashReceiptsCount": 1,
+      "cashInMovementsTotal": 1500,
+      "cashInMovementsCount": 1,
+      "cashOutMovementsTotal": 400,
+      "cashOutMovementsCount": 1,
+      "devolutionTotal": 800,
+      "devolutionCount": 1,
+      "creditNoteTotal": 300,
+      "creditNoteCount": 1
+    }
+  ]
+}
+```
+
+#### Reglas de negocio
+
+- **Una fila por usuario solicitado:** los usuarios sin filas en alguna agregación se devuelven en ceros.
+- **Filtros espejo del reporte por usuario:** facturas de contado (`status != "cancelled"`), abonos en efectivo no eliminados, movimientos de caja no eliminados agrupados por `in`/`out`, devoluciones confirmadas con factura original distinta de crédito y notas `amount` en `approved/confirmed/applied`.
+- **Índices existentes:** cada pipeline empieza por `$match` con `branchId`, rango `createdAt` y `createdBy.id: {$in: user_ids}`, apoyándose en `(branchId, createdAt)`. No se agregaron índices nuevos.
+- **Sin documentos:** el endpoint no devuelve facturas, recibos ni movimientos detallados. La impresión por usuario consulta `GET /reports/total-results-by-date-range` bajo demanda.
+
+---
+
 ## 3. Modelos Pydantic (`composite_models.py`)
 
 - **`PendingCheckoutSummary`:**
@@ -147,6 +193,14 @@ Arqueo completo de un turno en **una sola llamada** (evita 6 roundtrips: turno +
   - `devolutions: list[DevolutionInDb]`
   - `creditNotes: list[CreditNoteInDb]`
   - `summary: PendingCheckoutSummary`
+- **`UserCashArqueoSummaryResponse`:**
+  - `userId: str`
+  - Totales y conteos en centavos: `cashInvoices*`, `cashReceipts*`, `cashInMovements*`, `cashOutMovements*`, `devolution*`, `creditNote*`.
+- **`UsersCashArqueoCompositeResponse`:**
+  - `branchId: str`
+  - `startDate: int`
+  - `endDate: int`
+  - `users: list[UserCashArqueoSummaryResponse]`
 
 > Los modelos de `shift-arqueo` viven en `kardex/repos/v1/shifts/models/shift_arqueo_model.py` (`ShiftArqueoDocument`, `ShiftArqueoTotals`, `ShiftArqueoMeta`, `ShiftArqueoResponse`) porque reutilizan `ShiftInDb` y `ShiftCashMovementInDb`; se exportan desde `kardex.repos.v1.shifts`. Se dejaron fuera de `composite_models.py` para no crear dependencias del paquete de dominio hacia la capa web.
 

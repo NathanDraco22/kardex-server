@@ -1,16 +1,47 @@
 import asyncio
+from typing import Any
 
 from kardex.core.shift_register.shift_arqueo import build_shift_arqueo
 from kardex.repos.v1.common.filter_params import DevolutionFilterParams
 from kardex.repos.v1.credit_notes import CreditNotesDataSource, CreditNotesRepository
 from kardex.repos.v1.devolutions import DevolutionsDataSource, DevolutionsRepository
 from kardex.repos.v1.invoices import InvoicesDataSource, InvoicesRepository
+from kardex.repos.v1.receipts import ReceiptsDataSource, ReceiptsRepository
+from kardex.repos.v1.shift_cash_movements import (
+    ShiftCashMovementsDataSource,
+    ShiftCashMovementsRepository,
+)
 from kardex.repos.v1.shifts import ShiftArqueoResponse
 
 from .composite_models import (
     ClientPendingInvoicesCompositeResponse,
     PendingCheckoutSummary,
+    UserCashArqueoSummaryResponse,
+    UsersCashArqueoCompositeResponse,
 )
+
+
+def _row_user_id(row: dict[str, Any]) -> str | None:
+    user_id = row.get("userId")
+    if user_id is None:
+        identifier = row.get("_id")
+        user_id = identifier.get("userId") if isinstance(identifier, dict) else identifier
+    return user_id if isinstance(user_id, str) else None
+
+
+def _row_total(row: dict[str, Any]) -> int:
+    return int(row.get("total", 0))
+
+
+def _row_count(row: dict[str, Any]) -> int:
+    return int(row.get("count", 0))
+
+
+def _row_type(row: dict[str, Any]) -> str | None:
+    movement_type = row.get("type")
+    if movement_type is None and isinstance(row.get("_id"), dict):
+        movement_type = row["_id"].get("type")
+    return movement_type if isinstance(movement_type, str) else None
 
 
 class CompositeController:
@@ -19,10 +50,16 @@ class CompositeController:
         invoices_repo: InvoicesRepository,
         devolutions_repo: DevolutionsRepository,
         credit_notes_repo: CreditNotesRepository,
+        receipts_repo: ReceiptsRepository | None = None,
+        shift_cash_movements_repo: ShiftCashMovementsRepository | None = None,
     ) -> None:
         self.invoices_repo = invoices_repo
         self.devolutions_repo = devolutions_repo
         self.credit_notes_repo = credit_notes_repo
+        self.receipts_repo = receipts_repo or ReceiptsRepository.get_instance()
+        self.shift_cash_movements_repo = (
+            shift_cash_movements_repo or ShiftCashMovementsRepository.get_instance()
+        )
 
     async def get_client_pending_invoices(
         self, client_id: str, branch_id: str
@@ -67,6 +104,89 @@ class CompositeController:
             ),
         )
 
+    async def get_users_cash_arqueo(
+        self,
+        branch_id: str,
+        start_date: int,
+        end_date: int,
+        user_ids: list[str],
+    ) -> UsersCashArqueoCompositeResponse:
+        unique_user_ids = list(dict.fromkeys(user_ids))
+        summaries = {
+            user_id: UserCashArqueoSummaryResponse(userId=user_id)
+            for user_id in unique_user_ids
+        }
+
+        (
+            invoice_rows,
+            receipt_rows,
+            movement_rows,
+            devolution_rows,
+            credit_note_rows,
+        ) = await asyncio.gather(
+            self.invoices_repo.get_cash_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+            self.receipts_repo.get_cash_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+            self.shift_cash_movements_repo.get_type_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+            self.devolutions_repo.get_confirmed_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+            self.credit_notes_repo.get_amount_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+        )
+
+        for row in invoice_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            summary.cashInvoicesTotal += _row_total(row)
+            summary.cashInvoicesCount += _row_count(row)
+
+        for row in receipt_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            summary.cashReceiptsTotal += _row_total(row)
+            summary.cashReceiptsCount += _row_count(row)
+
+        for row in movement_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            if _row_type(row) == "in":
+                summary.cashInMovementsTotal += _row_total(row)
+                summary.cashInMovementsCount += _row_count(row)
+            elif _row_type(row) == "out":
+                summary.cashOutMovementsTotal += _row_total(row)
+                summary.cashOutMovementsCount += _row_count(row)
+
+        for row in devolution_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            summary.devolutionTotal += _row_total(row)
+            summary.devolutionCount += _row_count(row)
+
+        for row in credit_note_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            summary.creditNoteTotal += _row_total(row)
+            summary.creditNoteCount += _row_count(row)
+
+        return UsersCashArqueoCompositeResponse(
+            branchId=branch_id,
+            startDate=start_date,
+            endDate=end_date,
+            users=[summaries[user_id] for user_id in unique_user_ids],
+        )
+
     async def get_shift_arqueo(
         self,
         shift_id: str,
@@ -84,4 +204,8 @@ composite_controller = CompositeController(
     invoices_repo=InvoicesRepository(InvoicesDataSource()),
     devolutions_repo=DevolutionsRepository(DevolutionsDataSource()),
     credit_notes_repo=CreditNotesRepository(CreditNotesDataSource()),
+    receipts_repo=ReceiptsRepository(ReceiptsDataSource()),
+    shift_cash_movements_repo=ShiftCashMovementsRepository(
+        ShiftCashMovementsDataSource()
+    ),
 )

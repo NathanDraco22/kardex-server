@@ -1,4 +1,4 @@
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 from kardex.repos.v1.common.models.history_params import HistoryClientParams
 from .data.invoices_datasource import InvoicesDataSource
 from .models.invoice_model import UpdateInvoice, InvoiceInDb
@@ -66,6 +66,17 @@ class InvoicesRepository:
             **params.model_dump(exclude_unset=True)
         )
         return InvoiceTotals(**res)
+
+    async def get_cash_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return await self.invoices_ds.get_cash_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
 
     async def get_totals_invoices_by_payment_type(
         self, params: TotalsFilterParams

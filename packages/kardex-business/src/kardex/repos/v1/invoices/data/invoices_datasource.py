@@ -36,6 +36,18 @@ class InvoicesDataSource:
         collection = InvoicesCollection.get_instance()
         return await collection.get_totals_from_invoices(**kargs)
 
+    async def get_cash_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = InvoicesCollection.get_instance()
+        return await collection.get_cash_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
+
     async def get_totals_invoices_by_payment_type(
         self, **kargs
     ) -> list[dict[str, Any]]:

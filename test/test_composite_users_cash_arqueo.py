@@ -1,0 +1,143 @@
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import HTTPException
+
+from app.api.v1.composite.composite_controller import CompositeController
+from app.api.v1.composite.composite_router import (
+    composite_router,
+    get_users_cash_arqueo,
+    parse_user_ids,
+)
+from app_middleware.depends.auth_middleware import auth_middleware
+
+
+def _build_controller() -> CompositeController:
+    return CompositeController(
+        invoices_repo=MagicMock(),
+        devolutions_repo=MagicMock(),
+        credit_notes_repo=MagicMock(),
+        receipts_repo=MagicMock(),
+        shift_cash_movements_repo=MagicMock(),
+    )
+
+
+def _repo(controller: CompositeController, name: str) -> Any:
+    return getattr(controller, name)
+
+
+@pytest.mark.asyncio
+async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() -> None:
+    controller = _build_controller()
+    invoices_repo = _repo(controller, "invoices_repo")
+    receipts_repo = _repo(controller, "receipts_repo")
+    movements_repo = _repo(controller, "shift_cash_movements_repo")
+    devolutions_repo = _repo(controller, "devolutions_repo")
+    credit_notes_repo = _repo(controller, "credit_notes_repo")
+
+    invoices_repo.get_cash_totals_by_users_and_date = AsyncMock(
+        return_value=[
+            {"userId": "u-1", "total": 1_000, "count": 1},
+            {"_id": "u-2", "total": 2_000, "count": 2},
+        ]
+    )
+    receipts_repo.get_cash_totals_by_users_and_date = AsyncMock(
+        return_value=[{"userId": "u-1", "total": 300, "count": 1}]
+    )
+    movements_repo.get_type_totals_by_users_and_date = AsyncMock(
+        return_value=[
+            {
+                "_id": {"userId": "u-1", "type": "in"},
+                "total": 400,
+                "count": 1,
+            },
+            {"userId": "u-1", "type": "out", "total": 100, "count": 1},
+            {"userId": "u-2", "type": "in", "total": 50, "count": 1},
+        ]
+    )
+    devolutions_repo.get_confirmed_totals_by_users_and_date = AsyncMock(
+        return_value=[{"userId": "u-1", "total": 200, "count": 1}]
+    )
+    credit_notes_repo.get_amount_totals_by_users_and_date = AsyncMock(
+        return_value=[{"userId": "u-1", "total": 100, "count": 1}]
+    )
+
+    result = await controller.get_users_cash_arqueo(
+        branch_id="branch-1",
+        start_date=1_700_000_000_000,
+        end_date=1_700_086_400_000,
+        user_ids=["u-1", "u-2", "u-3"],
+    )
+
+    assert result.branchId == "branch-1"
+    assert [user.userId for user in result.users] == ["u-1", "u-2", "u-3"]
+
+    first = result.users[0]
+    assert first.cashInvoicesTotal == 1_000
+    assert first.cashInvoicesCount == 1
+    assert first.cashReceiptsTotal == 300
+    assert first.cashReceiptsCount == 1
+    assert first.cashInMovementsTotal == 400
+    assert first.cashInMovementsCount == 1
+    assert first.cashOutMovementsTotal == 100
+    assert first.cashOutMovementsCount == 1
+    assert first.devolutionTotal == 200
+    assert first.devolutionCount == 1
+    assert first.creditNoteTotal == 100
+    assert first.creditNoteCount == 1
+
+    second = result.users[1]
+    assert second.cashInvoicesTotal == 2_000
+    assert second.cashInvoicesCount == 2
+    assert second.cashInMovementsTotal == 50
+    assert second.cashInMovementsCount == 1
+
+    third = result.users[2]
+    assert third.cashInvoicesTotal == 0
+    assert third.cashReceiptsTotal == 0
+    assert third.cashInMovementsTotal == 0
+    assert third.cashOutMovementsTotal == 0
+    assert third.devolutionTotal == 0
+    assert third.creditNoteTotal == 0
+
+    for repo_method in [
+        invoices_repo.get_cash_totals_by_users_and_date,
+        receipts_repo.get_cash_totals_by_users_and_date,
+        movements_repo.get_type_totals_by_users_and_date,
+        devolutions_repo.get_confirmed_totals_by_users_and_date,
+        credit_notes_repo.get_amount_totals_by_users_and_date,
+    ]:
+        repo_method.assert_awaited_once_with(
+            "branch-1",
+            ["u-1", "u-2", "u-3"],
+            1_700_000_000_000,
+            1_700_086_400_000,
+        )
+
+
+def test_parse_user_ids_trims_deduplicates_and_rejects_empty() -> None:
+    assert parse_user_ids(" u-1, u-2 ,u-1, , ") == ["u-1", "u-2"]
+    assert parse_user_ids(" , ,, ") == []
+
+
+@pytest.mark.asyncio
+async def test_users_cash_arqueo_endpoint_rejects_empty_user_ids() -> None:
+    with pytest.raises(HTTPException) as exc:
+        await get_users_cash_arqueo(
+            branch_id="branch-1",
+            start_date=1,
+            end_date=2,
+            user_ids=" , , ",
+        )
+
+    assert exc.value.status_code == 422
+
+
+def test_composite_router_requires_authentication() -> None:
+    dependencies = [
+        getattr(dependency, "dependency", None)
+        for dependency in composite_router.dependencies
+    ]
+
+    assert auth_middleware in dependencies

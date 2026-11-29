@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools, UuidTool
 from kardex.core.counter_manager.counter_manager import CounterManager
 from kardex.repos.v1.common.filter_params import CreditNoteFilterParams
@@ -107,6 +109,17 @@ class CreditNotesRepository:
         if result is None:
             return None
         return CreditNoteInDb.model_validate(result)
+
+    async def get_amount_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return await self.credit_notes_ds.get_amount_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
 
     async def get_amount_totals_by_user_and_date(
         self,

@@ -1158,3 +1158,20 @@ Extender el reporte de totales por rango (`GET /reports/total-results-by-date-ra
 4. **Verificación:** `pytest` dirigido **66 passed**; `ruff check` sobre lo tocado y `ty check` completo sin issues.
 5. **Sin commit.** Cambios locales en la rama `main` (el commit base intencional es `0b1d4d7`).
 
+---
+
+## Fecha: 2026-11-28 — Composite de arqueo de usuarios
+### Objetivo
+Exponer `GET /composite/users-cash-arqueo` para que el frontend cargue los resúmenes de varios usuarios en una sola llamada, manteniendo la impresión por usuario bajo demanda.
+
+### Resumen de Implementación
+1. **Modelos:** `UserCashArqueoSummaryResponse` y `UsersCashArqueoCompositeResponse` en `composite_models.py`, con totales y conteos en centavos.
+2. **Agregaciones por lote:** nuevos métodos en `InvoicesCollection`, `ReceiptsCollection`, `ShiftCashMovementsCollection`, `DevolutionsCollection` y `CreditNotesCollection`. Cada pipeline empieza por `$match` con `branchId`, rango `createdAt` y `createdBy.id: {$in: user_ids}`, antes del `$group`; se apoya en el índice existente `(branchId, createdAt)` y **no se agregaron índices nuevos**.
+3. **Filtros espejo:** facturas de contado no canceladas, abonos en efectivo no eliminados, movimientos no eliminados agrupados por `in`/`out`, devoluciones confirmadas con factura original distinta de crédito y notas `amount` en `approved/confirmed/applied`.
+4. **Repositorios/datasources:** los cinco repositorios exponen `get_*_by_users_and_date` y delegan en sus datasources.
+5. **Controller:** `CompositeController.get_users_cash_arqueo` ejecuta las cinco agregaciones en paralelo con `asyncio.gather`, inicializa una fila en ceros por cada `userId`, normaliza filas con `userId` o `_id` y mezcla movimientos `in`/`out`.
+6. **Router:** `GET /composite/users-cash-arqueo` con `branchId`, `startDate`, `endDate` y `userIds` separados por coma. Limpia y deduplica; `userIds` vacío responde `422`. Mantiene `auth_middleware`.
+7. **Tests:** nuevo `test/test_composite_users_cash_arqueo.py` cubre 3 usuarios (uno sin datos), mezcla `in`/`out`, normalización `_id`/`userId`, filtros enviados, deduplicación y `userIds` vacío. Dirigidos: **70 passed**; `ruff check` y `ty check` sin issues.
+8. **Sincronización `main` → `lite`:** backend compartido; `lite` hereda el endpoint con `git merge main`. No se agregaron índices.
+9. **Sin commit.** Cambios locales en la rama `main`.
+

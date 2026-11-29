@@ -94,6 +94,48 @@ class ReceiptsCollection(BaseMongoCollection):
 
         return {"total": 0}
 
+    async def get_cash_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentMethod": "cash",
+                    "isDeleted": {"$ne": True},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$createdBy.id",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_receipts_by_payment_method(
         self, **kwargs
     ) -> list[dict[str, Any]]:

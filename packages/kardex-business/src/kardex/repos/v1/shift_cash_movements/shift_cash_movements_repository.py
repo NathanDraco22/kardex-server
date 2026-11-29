@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools
 from kardex.repos.v1.common.filter_params import ShiftCashMovementFilterParams
 
@@ -20,6 +22,17 @@ class ShiftCashMovementsRepository:
         if cls._instance is None:
             cls._instance = cls(ShiftCashMovementsDataSource())
         return cls._instance
+
+    async def get_type_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return await self.movements_ds.get_type_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
 
     async def get_all_shift_cash_movements(
         self, params: ShiftCashMovementFilterParams
