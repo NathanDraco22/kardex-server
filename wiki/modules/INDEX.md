@@ -33,9 +33,9 @@ real de `services/mongo_collections/v1/`.
 | `invoice_cancellation_requests` | `/invoice-cancellation-requests` | `invoice_cancellation_requests` | `InvoiceCancellationRequests` | `invoice_cancellation_register` | JWT | — |
 | `orders` | `/orders` | `orders` | `Orders` | `order_register` | JWT | — |
 | `hold_sales` | `/hold-sales` | `hold_sales` | `HoldSales` | — | JWT | — |
-| `receipts` | `/receipts` | `receipts` | `Receipts` | `receipt_register` | JWT | — |
+| `receipts` | `/receipts` | `receipts` | `Receipts` | `receipt_register` | JWT | [receipts.md](./receipts.md) |
 | `receipt_cancellation_requests` | `/receipt-cancellation-requests` | `receipt_cancellation_requests` | `ReceiptCancellationRequests` | `receipt_cancellation_register` | JWT | — |
-| `devolutions` | `/devolutions` | `devolutions` | `Devolutions` | `devolution_register` | JWT | — |
+| `devolutions` | `/devolutions` | `devolutions` | `Devolutions` | `devolution_register` | JWT | [devolutions.md](./devolutions.md) |
 | `credit_notes` | `/credit-notes` | `credit_notes` | `CreditNotes` | `credit_note_register` | JWT | [credit_notes.md](./credit_notes.md) |
 | `invoice_devolutions` | `/invoice-devolutions` | — (`invoices` + `devolutions`) | `Invoices` / `Devolutions` | — | JWT | — |
 | `composite` | `/composite` | — (`invoices` + `devolutions` + `credit_notes`) | — (agrega) | — | JWT | [composite.md](./composite.md) |
@@ -50,6 +50,7 @@ real de `services/mongo_collections/v1/`.
 - `POST /credit-notes`, `POST /credit-notes/{id}/approve`, `POST /credit-notes/{id}/reject`, `GET /credit-notes/all/active`.
 - `POST /devolutions`, `PATCH /devolutions/confirm/{id}`, `PATCH /devolutions/cancel/{id}`, `GET /devolutions/all/active`.
 - `GET /composite/client-pending-invoices` (`clientId` + `branchId`).
+- `GET /composite/users-cash-arqueo` (`branchId` + `startDate` + `endDate` + `userIds` separados por coma).
 
 **Notas de dominio**
 
@@ -159,12 +160,12 @@ real de `services/mongo_collections/v1/`.
 - `reports`, `exports`, `bi` y `admin_panels` son **agregadores de solo lectura**: no tienen colección propia.
 - `bi` está pensado para Power BI y se autentica con API Key, no con JWT.
 - El reporte de gastos usa `createdAt` como fecha de registro; `date` es la fecha del documento.
-- **Turnos y Caja** (`shifts` + `shift-cash-movements`) es una funcionalidad **opcional** (`AppSettings.useShifts`, default `false`). Con la bandera apagada nada cambia: los documentos comerciales guardan `shiftId: null`.
+- **Turnos y Caja** (`shifts` + `shift-cash-movements`) es una funcionalidad **opcional** (`AppSettings.useShifts`, default `false`). Con la bandera apagada los documentos comerciales guardan `shiftId: null` y los movimientos de caja operan sin turno, anclados a `branchId` + `createdBy`.
 - Un usuario solo puede tener **un turno `open`** a la vez; lo garantiza el índice único parcial `ux_open_shift_per_user`, no un check-then-insert.
 - `Invoices`, `Receipts`, `Devolutions`, `CreditNotes` y `Expenses` aceptan `shiftId` opcional; el backend lo valida (turno existente, `open` y misma sucursal) cuando no es `None`.
 - La conversión de órdenes/cotizaciones a factura respeta la cascada de `AppSettings`: `useShifts` solo no carga al turno; `chargeConvertedOrdersToShift` habilita la carga; `requireShiftForConvertedOrders` exige turno abierto. Ver [`app_settings.md`](./app_settings.md).
 - `close_shift` calcula el consolidado con agregaciones de Mongo (`Invoices` pagadas/crédito, `Receipts` no borrados, `Devolutions` solo `confirmed`, `CreditNotes` aprobadas/aplicadas y movimientos manuales) y lo persiste de forma inmutable. `GET /shifts/{id}/preview` devuelve `ShiftPreview`, que no incluye datos de cierre.
-- Una salida de caja (`type="out"`) con `registerAsExpense=true` crea un `Expense` operativo pagado en la misma transacción y lo vincula con `expenseId`. El borrado es lógico (`isDeleted`/`deletedAt`) y solo se permite mientras el turno siga `open`.
+- Una salida de caja (`type="out"`) con `registerAsExpense=true` crea un `Expense` operativo pagado en la misma transacción y lo vincula con `expenseId`. El borrado es lógico (`isDeleted`/`deletedAt`): con `shiftId` solo se permite mientras el turno siga `open`; sin turno solo lo puede anular el creador, `root` o un rol `Admin`.
 
 ---
 
@@ -176,7 +177,7 @@ real de `services/mongo_collections/v1/`.
 | `users` | `/users` | `users` | `Users` | `security` | JWT | — |
 | `user_roles` | `/user-roles` | `user_roles` | `UserRoles` | `role_manager` | ⚠ | — |
 | `api_keys` | `/api-keys` | `api_keys` | `ApiKeys` | — | JWT | — |
-| `app_settings` | `/app-settings` | `app_settings` | `AppSettings` | `default_values` | ⚠ | [app_settings.md](./app_settings.md) |
+| `app_settings` | `/app-settings` | `app_settings` | `AppSettings` | `default_values` | JWT + settings | [app_settings.md](./app_settings.md) |
 | `core_settings` | `/core-settings` | `core_settings` | `CoreSettings` | — | **Super** | — |
 | `integrations` | `/integrations` | `integrations` | `Integrations` | — | ⚠ | — |
 | `imports` | `/imports` | — (escribe en otros repos) | `Products` / `Clients` / `Suppliers` / `ProductAccounts` | `imports` | JWT | — |
@@ -187,13 +188,13 @@ real de `services/mongo_collections/v1/`.
 - `POST /users`, `GET /users/active?branchId=...`, `PATCH /users/{id}`.
 - `POST /user-roles`, `PATCH /user-roles/{id}`.
 - `POST /api-keys`, `PATCH /api-keys/{id}/toggle`, `DELETE /api-keys/{id}`.
-- `GET /app-settings/current`, `PATCH /app-settings/{id}`.
+- `GET /app-settings/current` (público de arranque); `POST /app-settings`, `GET /app-settings`, `GET /app-settings/{id}`, `PATCH /app-settings/{id}` y `DELETE /app-settings/{id}` exigen JWT + módulo `settings`/Admin/root.
 - `POST /imports/preview?type=...`, `POST /imports/init-inventory`, `/imports/inventory`, `/imports/clients`, `/imports/suppliers`.
 - `POST /integrations/telegram/test`.
 
 **Notas de dominio**
 
-- `GET /app-settings/current` es la lectura canónica de parámetros globales; se cachea en `AppSettingsTool`.
+- `GET /app-settings/current` es la lectura canónica de parámetros globales y permanece público para el arranque de la app; se cachea en `AppSettingsTool`. El resto de endpoints de `app_settings` usa `require_settings_access`.
 - `auths/login` debe ser público por diseño; no lo "arregles" agregando JWT al router.
 - Las importaciones de inventario usan la sucursal virtual `0000-<branchId>` para el inventario inicial.
 - `core_settings` exige super-token: es configuración de plataforma, no de negocio.

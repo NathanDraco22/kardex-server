@@ -1,15 +1,24 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from kardex.repos.v1.common.models import UserInfo
 
 CashMovementType = Literal["in", "out"]
 
 
+def _normalize_shift_id(value: object) -> object:
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+OptionalShiftId = Annotated[str | None, BeforeValidator(_normalize_shift_id)]
+
+
 class BaseShiftCashMovement(BaseModel):
     branchId: str
-    shiftId: str
+    shiftId: OptionalShiftId = None
     docNumber: str = ""
     type: CashMovementType
     amount: int = Field(gt=0)
@@ -24,7 +33,7 @@ class BaseShiftCashMovement(BaseModel):
 
 class CreateShiftCashMovement(BaseModel):
     branchId: str
-    shiftId: str
+    shiftId: OptionalShiftId = None
     type: CashMovementType
     amount: int = Field(gt=0)
     reason: str = Field(min_length=1)

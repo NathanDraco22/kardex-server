@@ -1,3 +1,4 @@
+from kardex.core.policies import CashMovementPolicy
 from kardex.repos.v1.expenses import ExpensesRepository
 from kardex.repos.v1.shift_cash_movements import ShiftCashMovementInDb
 from kardex.services import MongoService
@@ -5,14 +6,26 @@ from kardex.services.mongo_collections.v1 import (
     ShiftCashMovementsCollection,
     ShiftsCollection,
 )
-from kardex.tools import CashMovementNotFound, ShiftNotOpen, ShiftNotFound, TimeTools
+from kardex.tools import (
+    CashMovementDeletionForbidden,
+    CashMovementNotFound,
+    ShiftNotOpen,
+    ShiftNotFound,
+    TimeTools,
+)
 
 
-async def delete_cash_movement(movement_id: str) -> ShiftCashMovementInDb:
+async def delete_cash_movement(
+    movement_id: str,
+    *,
+    auth_user_id: str | None = None,
+    auth_user_role: str | None = None,
+) -> ShiftCashMovementInDb:
     """Borrado lógico del movimiento y del gasto vinculado.
 
-    Solo se permite mientras el turno siga abierto: al arquear, el consolidado
-    es inmutable.
+    Con turno, solo se permite mientras el turno siga abierto: al arquear, el
+    consolidado es inmutable. Sin turno, solo puede anularlo su creador, un rol
+    Admin o el usuario root.
     """
     movement_col = ShiftCashMovementsCollection.get_instance()
     shifts_col = ShiftsCollection.get_instance()
@@ -24,17 +37,31 @@ async def delete_cash_movement(movement_id: str) -> ShiftCashMovementInDb:
             f"Cash movement {movement_id} not found", movement_id=movement_id
         )
 
-    shift = await shifts_col.fetch_shift_by_id(movement.get("shiftId") or "")
-    if shift is None:
-        raise ShiftNotFound(
-            f"Shift {movement.get('shiftId')} not found",
-            shift_id=movement.get("shiftId"),
-        )
+    shift_id = movement.get("shiftId")
+    if shift_id:
+        shift = await shifts_col.fetch_shift_by_id(shift_id)
+        if shift is None:
+            raise ShiftNotFound(
+                f"Shift {shift_id} not found",
+                shift_id=shift_id,
+            )
 
-    if shift.get("status") != "open":
-        raise ShiftNotOpen(
-            f"Shift {shift.get('id')} is not open", shift_id=shift.get("id")
+        if shift.get("status") != "open":
+            raise ShiftNotOpen(
+                f"Shift {shift.get('id')} is not open", shift_id=shift.get("id")
+            )
+    else:
+        created_by = movement.get("createdBy") or {}
+        decision = CashMovementPolicy().standalone_deletion_decision(
+            auth_user_id=auth_user_id,
+            auth_user_role=auth_user_role,
+            created_by_id=created_by.get("id"),
         )
+        if not decision.allowed:
+            raise CashMovementDeletionForbidden(
+                decision.reason or "Cash movement deletion is forbidden.",
+                movement_id=movement_id,
+            )
 
     mongo_client = MongoService().client
 

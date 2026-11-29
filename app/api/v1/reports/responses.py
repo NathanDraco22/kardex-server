@@ -15,6 +15,10 @@ class TotalsResult(BaseModel):
     detailInvoices: list[InvoiceInDb]
     expenses: ExpenseTotals | None = None
     shiftCashMovements: list[ShiftCashMovementInDb] = Field(default_factory=list)
+    devolutionTotal: int = 0
+    devolutionCount: int = 0
+    creditNoteTotal: int = 0
+    creditNoteCount: int = 0
 
 
 class DetailsResult(BaseModel):

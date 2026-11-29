@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools, UuidTool
 from kardex.core.counter_manager.counter_manager import CounterManager
 from kardex.repos.v1.common.models.history_params import HistoryClientParams
@@ -115,6 +117,28 @@ class DevolutionsRepository:
         results = await self.devolutions_ds.get_devolution_history(**params_data)
         models = [DevolutionInDb.model_validate(result) for result in results]
         return models
+
+    async def get_confirmed_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return await self.devolutions_ds.get_confirmed_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
+
+    async def get_confirmed_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        return await self.devolutions_ds.get_confirmed_totals_by_user_and_date(
+            branch_id, user_id, start_date, end_date
+        )
 
     async def get_confirmed_devolutions_total(
         self, start_date: int, end_date: int

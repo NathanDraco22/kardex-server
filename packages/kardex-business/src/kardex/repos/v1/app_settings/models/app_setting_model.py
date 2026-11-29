@@ -21,6 +21,7 @@ class BaseAppSetting(BaseModel):
     exchangeRate: float = Field(default=0.0, ge=0)
     showInvoiceTotalInSecondaryCurrency: bool = False
     allowSecondaryCurrencyPayment: bool = False
+    useAbonoReceivedAmount: bool = False
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
     companyLogoUrl: str | None = None
@@ -29,7 +30,10 @@ class BaseAppSetting(BaseModel):
     requireShiftForConvertedOrders: bool = False
     useInvoiceCancellations: bool = False
     useReceiptCancellations: bool = False
+    allowCancellationsOutsideShift: bool = False
     useDiscounts: bool = False
+    roundUpInvoiceTotals: bool = False
+    useClientPreferredPrices: bool = True
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
 
 
@@ -53,6 +57,7 @@ class UpdateAppSetting(BaseModel):
     exchangeRate: float | None = Field(default=None, ge=0)
     showInvoiceTotalInSecondaryCurrency: bool | None = None
     allowSecondaryCurrencyPayment: bool | None = None
+    useAbonoReceivedAmount: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None
     companyLogoUrl: str | None = None
@@ -61,7 +66,10 @@ class UpdateAppSetting(BaseModel):
     requireShiftForConvertedOrders: bool | None = None
     useInvoiceCancellations: bool | None = None
     useReceiptCancellations: bool | None = None
+    allowCancellationsOutsideShift: bool | None = None
     useDiscounts: bool | None = None
+    roundUpInvoiceTotals: bool | None = None
+    useClientPreferredPrices: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
 
 

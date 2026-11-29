@@ -60,6 +60,10 @@ flowchart TD
 | `showInvoiceOrderCreator` | `bool` | `False` | Muestra el nombre de quien creó la orden o cotización de origen en el visor, ticket térmico y PDF A4 de facturas. |
 | `chargeConvertedOrdersToShift` | `bool` | `False` | Cuando `useShifts` está activo, si el usuario tiene un turno abierto en la sucursal de la orden o cotización, la factura se carga a su caja. Si no tiene turno activo y `requireShiftForConvertedOrders` está desactivado, factura sin asignar turno. |
 | `requireShiftForConvertedOrders` | `bool` | `False` | Cuando `useShifts` y `chargeConvertedOrdersToShift` están activos, exige un turno abierto en la sucursal para convertir una orden o cotización a factura; si no hay turno, la conversión se bloquea. |
+| `allowCancellationsOutsideShift` | `bool` | `False` | Permite crear y aprobar solicitudes de anulación de facturas y recibos pertenecientes a un turno ya cerrado. No omite las demás validaciones (devoluciones, notas de crédito, abonos o estado del documento); los arqueos cerrados conservan sus totales guardados. |
+| `roundUpInvoiceTotals` | `bool` | `False` | Redondea el subtotal de cada línea hacia arriba y los descuentos hacia abajo para que subtotal y total queden en unidades enteras de la moneda. Solo aplica a facturas nuevas (directas, anónimas y conversiones); no modifica órdenes, cotizaciones ni facturas existentes. |
+| `useClientPreferredPrices` | `bool` | `True` | Habilita en el frontend el precio preferencial por cliente. Cada cliente aporta `usePreferredPrice` (si aplica su nivel) y `defaultPriceLevel` (`1..4`); “Sin Preferencia” es `False` + nivel `1`. El backend solo persiste las banderas y el nivel; la decisión de repreciso vive en `ClientPricePreferencePolicy` del frontend. |
+| `useAbonoReceivedAmount` | `bool` | `False` | Permite que el abono rápido capture por separado el monto a abonar y el dinero recibido. La decisión y el cálculo del cambio viven en el frontend (`AbonoPaymentPolicy`); el backend solo persiste la bandera y sigue validando el `paymentDetail` del recibo con `ReceiptPaymentPolicy`. |
 | `companyLogoUrl` | `str \| None` | `None` | URL pública de la imagen corporativa global de la empresa. Es un parámetro solo estético usado en el home y el selector de sucursales; no se usa en documentos, reportes ni cálculos. |
 | `createdAt` | `int` | Unix ms | Fecha y hora de creación en milisegundos. |
 | `updatedAt` | `int \| None` | `None` | Fecha y hora de última actualización en milisegundos. |
@@ -128,5 +132,47 @@ Aplica al endpoint `POST /api/v1/orders/make-invoice/{order_id}`, usado tanto pa
 - **Valores por defecto:** las tres banderas son `false`.
 - **Precedencia:** `requireShiftForConvertedOrders` solo tiene efecto cuando `useShifts` y `chargeConvertedOrdersToShift` están activos.
 - **Implementación frontend:** `ShiftGuard.ensureShiftReady` y `ShiftCubit` en las pantallas de facturación de órdenes (`current_orders`) y cotizaciones (`current_proforma`).
-- **Implementación backend:** `OrdersController.convert_order_to_invoice` aplica la regla; `InvoiceRegister`/`validate_shift_link` validan que el turno exista, esté `open` y sea de la misma sucursal.
+- **Implementación backend:** `AppSettingsPolicy.converted_order_shift_policy` centraliza la tabla de verdad (`NEVER`/`OPTIONAL`/`REQUIRED`); `OrdersController.convert_order_to_invoice` la consume y `InvoiceRegister`/`validate_shift_link` validan que el turno exista, esté `open` y sea de la misma sucursal.
 - **Alcance:** esta excepción aplica solo a la conversión de órdenes y cotizaciones. La facturación directa desde terminal de venta mantiene su propia validación de turno.
+
+---
+
+## 5. Anulación de facturas y recibos fuera de turno
+
+- **Bandera:** `allowCancellationsOutsideShift` (`False` por defecto).
+- **Efecto:** cuando está activa, `AppSettingsPolicy.allows_cancellations_outside_shift` permite que `validate_invoice_cancellable` y `validate_receipt_cancellable` omitan únicamente el bloqueo por turno cerrado. La validación se ejecuta tanto al **crear** la solicitud como al **aprobar** la anulación.
+- **Alcance:** las demás reglas siguen vigentes: factura no anulada/borrador, sin abonos en facturas a crédito, sin devoluciones activas, sin notas de crédito activas y facturas aplicadas válidas en recibos.
+- **Separación orquestador / policy:** `validate_invoice_cancellable` y `validate_receipt_cancellable` son orquestadores async que resuelven el turno, consultan `AppSettingsTool` (solo si el turno existe y no está `open`), las devoluciones, las notas de crédito y las facturas aplicadas. La interpretación de las reglas vive en `InvoiceCancellationPolicy` y `ReceiptCancellationPolicy`, clases puras que devuelven `CancellationDecision(allowed, reason)`; el orquestador traduce el primer rechazo a `InvalidOperation` con el mismo mensaje de siempre.
+- **Etapas de evaluación:** en facturas: (1) cabecera del documento (estado, borrador, crédito con abonos); (2) turno; (3) devoluciones activas; (4) notas de crédito activas. En recibos: (1) cabecera (eliminado, devoluciones o notas aplicadas); (2) turno; (3) validación de cada factura aplicada (existencia y estado distinto de `cancelled`/`draft`).
+- **Arqueos cerrados:** los turnos cerrados usan sus totales almacenados (`resolve_totals_source`), por lo que la anulación no recalcula el cierre histórico. La anulación sí actualiza el estado del documento y los reportes calculados en vivo para su fecha.
+- **Efectivo:** la anulación no registra un movimiento de caja ni un reembolso. El efectivo físico debe gestionarse fuera del sistema o mediante el flujo operativo que defina el negocio.
+- **Protección:** `GET /app-settings/current` es público para el arranque de la app; el resto de endpoints de `app_settings` exigen `require_settings_access` (autenticación + módulo `settings`/rol Admin). La ruta frontend `/settings` también exige `Modules.settings`.
+- **Implementación frontend:** el switch "Permitir Anular Facturas y Recibos Fuera de Turno" vive en `AppSettingsScreen`; no cambia la visibilidad de los módulos de anulación (`useInvoiceCancellations` / `useReceiptCancellations`).
+
+---
+
+## 6. Redondeo hacia arriba en facturas
+
+- **Bandera:** `roundUpInvoiceTotals` (`False` por defecto).
+- **Efecto:** cuando está activa, `normalize_invoice_discounts` redondea:
+  - el subtotal de cada línea **hacia arriba** al siguiente entero de la moneda;
+  - los descuentos por línea y el descuento global **hacia abajo** al entero anterior;
+  - el total de la factura queda en un número entero y se mantiene `subtotal - descuentos = total`.
+- **Sin línea de redondeo:** el ajuste queda integrado en los subtotales y descuentos; no se agrega un campo ni una línea visual.
+- **Alcance:** solo facturas nuevas. Aplica a facturación directa, anónima y conversión de órdenes/cotizaciones a factura. Las órdenes y cotizaciones conservan sus importes exactos; las facturas existentes no se recalculan.
+- **Implementación:** `InvoiceRegister` usa `AppSettingsPolicy.round_up_invoice_totals` y pasa `round_up` a `process_invoice` / `process_anon_invoice`; `normalize_invoice_discounts` aplica la regla. En el frontend, `InvoiceRounding` configura el comportamiento en `CommercialProductResult`, los controladores de facturación y `CreateInvoice.ensureCostAndTotal`; las conversiones usan `projectedInvoiceTotal` para el diálogo de pago.
+- **Cálculo por línea:** el precio unitario no se redondea; solo el subtotal de la línea. Una línea de `C$10.12` pasa a `C$11.00` y un descuento de `C$1.01` pasa a `C$1.00`.
+
+---
+
+## 7. Capa de políticas (`Policy Object`)
+
+- **`core/policies/app_settings/app_settings_policy.py`:** interpreta `AppSettingInDb | None` sin IO ni Mongo. Expone `converted_order_shift_policy`, `round_up_invoice_totals` y `allows_cancellations_outside_shift`.
+- **`core/policies/receipts/receipt_payment_policy.py`:** `ReceiptPaymentPolicy.evaluate(receipt)` devuelve `ReceiptPaymentDecision(allowed, reason)`; `validate_receipt_payment` queda como wrapper que lanza `InvalidOperation`.
+- **`core/policies/invoices/invoice_cancellation_policy.py`:** `InvoiceCancellationPolicy.header_decision`, `shift_decision`, `devolutions_decision` y `credit_notes_decision` evalúan la anulación de facturas sin IO. Las constantes `ACTIVE_DEVOLUTION_STATUSES` y `ACTIVE_CREDIT_NOTE_STATUSES` viven aquí.
+- **`core/policies/receipts/receipt_cancellation_policy.py`:** `ReceiptCancellationPolicy.header_decision`, `shift_decision` y `applied_invoice_decision` cubren anulación de recibos y facturas aplicadas.
+- **`core/policies/decisions/cancellation_decision.py`:** `CancellationDecision(allowed, reason)` es la decisión compartida por ambas policies de anulación; el barrel `core/policies/__init__.py` reexporta todas las policies y decisiones. Las policies internas importan las decisiones desde su módulo específico (por ejemplo, `kardex.core.policies.decisions.cancellation_decision`) para evitar ciclos.
+- **Contrato de decisión:** `ReceiptPaymentDecision` y `CancellationDecision` exigen `reason` no vacío cuando `allowed=False`.
+- **Regla de retorno:** `bool` para binarios, `Enum` para varias salidas, `@dataclass(frozen=True)` para decisiones con datos y `T | None` para resultados opcionales.
+- **Pureza:** una policy no importa FastAPI, Mongo, `AppSettingsTool`, `session` ni hace IO. El orquestador consulta repositorios y traduce la decisión a `InvalidOperation`; el mapeo a HTTP vive en `app/regis_exception_handlers.py`.
+- **`settings=None`:** las policies aplican defaults conservadores; nunca asumen configuración cargada.

@@ -107,6 +107,19 @@ class ProductsRepository:
         return cls._instance
 ```
 
+### 4.1 Políticas de dominio (`Policy Object`)
+
+- Viven en `core/policies/<dominio>/<nombre>_policy.py`; las decisiones compartidas van en `core/policies/decisions/`.
+- **Ubicación obligatoria en ambos stacks:** no se crean policies fuera de `core/policies/`. El frontend replica la estructura en `packages/kardex_business/lib/src/core/policies/<dominio>/<nombre>_policy.dart`.
+- Son puras: sin FastAPI, Mongo, `AppSettingsTool`, `session` ni IO.
+- Reciben modelos de dominio y devuelven `bool`, `Enum`, `@dataclass(frozen=True)` o `T | None`.
+- El orquestador consulta repositorios, aplica la policy y traduce el rechazo a `InvalidOperation`.
+- `settings=None` debe producir defaults conservadores.
+- Se testean con tablas de decisión y sin base de datos.
+- Las decisiones compartidas como `PolicyDecision(allowed, reason)` o `CancellationDecision(allowed, reason)` exigen un `reason` no vacío cuando `allowed=False`.
+
+Ejemplos: `AppSettingsPolicy`, `ConvertedOrderShiftPolicy`, `ReceiptPaymentPolicy`, `ReceiptApplicationPolicy`, `InvoiceCancellationPolicy`, `ReceiptCancellationPolicy`, `CreditNotePolicy`, `DevolutionPolicy`, `InvoiceRoundingPolicy`, `PolicyDecision` y `CancellationDecision`.
+
 ---
 
 ## 5. Excepciones
@@ -174,6 +187,7 @@ async def get_all_products(query_params: ProductFilterParams = Depends()) -> Lis
 - Framework: `pytest` + `pytest-asyncio`.
 - `test/__init__.py` agrega `app/` al `sys.path`; ejecuta desde la raíz del server.
 - Prioriza tests de reglas de negocio (procesos de `core/`) sobre tests de endpoints.
+- Los dobles de prueba para dependencias tipadas se crean con `fake(Tipo, metodo=AsyncMock(...))` de `test/mock_helpers.py`, para mantener `ty check` limpio.
 - `test/test_demo.py` está vacío: no lo uses como referencia.
 
 ```powershell

@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.repos.v1.common.models.history_params import HistoryClientParams
 from .data.receipts_datasource import ReceiptsDataSource
 from .models.receipt_model import CreateReceipt, UpdateReceipt, ReceiptInDb
@@ -39,6 +41,17 @@ class ReceiptsRepository:
             **params.model_dump(exclude_unset=True)
         )
         return ReceiptTotal.model_validate(res)
+
+    async def get_cash_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return await self.receipts_ds.get_cash_totals_by_users_and_date(
+            branch_id, user_ids, start_date, end_date
+        )
 
     async def get_totals_from_receipts_by_payment_method(
         self, params: TotalsFilterParams

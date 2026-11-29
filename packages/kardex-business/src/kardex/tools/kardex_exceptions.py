@@ -84,6 +84,12 @@ class CashMovementNotFound(KardexException):
         super().__init__(message)
 
 
+class CashMovementDeletionForbidden(KardexException):
+    def __init__(self, message: str, movement_id: str | None = None):
+        self.movement_id = movement_id
+        super().__init__(message)
+
+
 class ShiftNotOpen(KardexException):
     def __init__(self, message: str, shift_id: str | None = None):
         self.shift_id = shift_id

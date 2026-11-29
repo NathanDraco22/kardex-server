@@ -213,6 +213,88 @@ class DevolutionsCollection(BaseMongoCollection):
 
         return result
 
+    async def get_confirmed_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "status": "confirmed",
+                    "originalInvoicePaymentType": {"$ne": "credit"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$createdBy.id",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def get_confirmed_totals_by_user_and_date(
+        self,
+        branch_id: str,
+        user_id: str,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdBy.id": user_id,
+                    "status": "confirmed",
+                    "originalInvoicePaymentType": {"$ne": "credit"},
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                }
+            },
+            {
+                "$group": {
+                    "_id": None,
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=1)
+        await cursor.close()
+
+        if not results:
+            return {"total": 0, "count": 0}
+
+        return {
+            "total": int(results[0].get("total", 0)),
+            "count": int(results[0].get("count", 0)),
+        }
+
     async def fetch_confirmed_devolutions_total(
         self, start_date: int, end_date: int
     ) -> int:

@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends
 
+from app_middleware import auth_middleware
 from .reports_controller import reports_controller
 from kardex.repos.v1.common.filter_params import ReportFilterParams, TotalsFilterParams
 from kardex.repos.v1.executive_summaries import ExecutiveSummaryInDb
 from .responses import TotalsResult
 
-reports_router = APIRouter(tags=["reportsV1"])
+reports_router = APIRouter(
+    tags=["reportsV1"], dependencies=[Depends(auth_middleware)]
+)
 
 
 @reports_router.get("/general-report")

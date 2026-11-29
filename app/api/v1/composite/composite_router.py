@@ -1,13 +1,48 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app_middleware import auth_middleware
 from kardex.repos.v1.shifts import ShiftArqueoResponse
 from .composite_controller import composite_controller
-from .composite_models import ClientPendingInvoicesCompositeResponse
+from .composite_models import (
+    ClientPendingInvoicesCompositeResponse,
+    UsersCashArqueoCompositeResponse,
+)
 
 composite_router = APIRouter(
     tags=["compositeV1"], dependencies=[Depends(auth_middleware)]
 )
+
+
+def parse_user_ids(raw_user_ids: str) -> list[str]:
+    return list(
+        dict.fromkeys(
+            user_id.strip()
+            for user_id in raw_user_ids.split(",")
+            if user_id.strip()
+        )
+    )
+
+
+@composite_router.get("/users-cash-arqueo")
+async def get_users_cash_arqueo(
+    branch_id: str = Query(..., alias="branchId"),
+    start_date: int = Query(..., alias="startDate"),
+    end_date: int = Query(..., alias="endDate"),
+    user_ids: str = Query(..., alias="userIds"),
+) -> UsersCashArqueoCompositeResponse:
+    parsed_user_ids = parse_user_ids(user_ids)
+    if not parsed_user_ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="userIds no puede estar vacío",
+        )
+
+    return await composite_controller.get_users_cash_arqueo(
+        branch_id=branch_id,
+        start_date=start_date,
+        end_date=end_date,
+        user_ids=parsed_user_ids,
+    )
 
 
 @composite_router.get("/client-pending-invoices")

@@ -12,7 +12,10 @@ from kardex.repos.v1.shift_cash_movements import ShiftCashMovementInDb
 
 
 @pytest.mark.asyncio
-async def test_get_total_results_includes_shift_cash_movements() -> None:
+@pytest.mark.parametrize("shift_id", ["shift-1", None])
+async def test_get_total_results_includes_shift_cash_movements(
+    shift_id: str | None,
+) -> None:
     controller = ReportsController(
         daily_summaries_repo=MagicMock(),
         executive_summaries_repo=MagicMock(),
@@ -33,7 +36,7 @@ async def test_get_total_results_includes_shift_cash_movements() -> None:
     sample_movement = ShiftCashMovementInDb(
         id="mov-1",
         branchId="branch-1",
-        shiftId="shift-1",
+        shiftId=shift_id,
         docNumber="MOV-001",
         type="out",
         amount=15_000,
@@ -57,6 +60,7 @@ async def test_get_total_results_includes_shift_cash_movements() -> None:
 
     assert len(result.shiftCashMovements) == 1
     assert result.shiftCashMovements[0].id == "mov-1"
+    assert result.shiftCashMovements[0].shiftId == shift_id
     called_params: ShiftCashMovementFilterParams = (
         controller.shift_cash_movements_repo.get_all_shift_cash_movements.call_args.args[
             0
