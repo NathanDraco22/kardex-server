@@ -1,9 +1,13 @@
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException, Request
 
 from app.api.v1.reports.reports_controller import ReportsController
+from app.api.v1.reports.reports_router import reports_router
+from app_middleware.depends.auth_middleware import auth_middleware
 from kardex.repos.v1.common.filter_params import TotalsFilterParams
 
 
@@ -135,3 +139,21 @@ async def test_report_survives_independent_aggregation_failures(
 
     assert (result.devolutionTotal, result.devolutionCount) == expected_devolution
     assert (result.creditNoteTotal, result.creditNoteCount) == expected_credit_note
+
+
+def test_reports_router_requires_authentication() -> None:
+    dependencies = [
+        getattr(dependency, "dependency", None)
+        for dependency in reports_router.dependencies
+    ]
+
+    assert auth_middleware in dependencies
+
+
+def test_reports_auth_middleware_rejects_missing_token() -> None:
+    request = cast(Request, SimpleNamespace(headers={}))
+
+    with pytest.raises(HTTPException) as exc:
+        auth_middleware(request)
+
+    assert exc.value.status_code == 401

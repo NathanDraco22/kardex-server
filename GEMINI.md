@@ -1146,8 +1146,15 @@ Extender el reporte de totales por rango (`GET /reports/total-results-by-date-ra
 2. **Agregaciones Mongo:** `DevolutionsCollection.get_confirmed_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `status = "confirmed"` y `originalInvoicePaymentType != "credit"`; suma `total` y cuenta documentos. `CreditNotesCollection.get_amount_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `type = "amount"` y `status in ["approved", "confirmed", "applied"]`; suma `amount` y cuenta documentos. Ambas devuelven `{"total": 0, "count": 0}` sin filas.
 3. **Repositorios/datasources:** `DevolutionsRepository` y `CreditNotesRepository` exponen el método correspondiente y delegan en su datasource, que resuelve la colección de forma perezosa.
 4. **Controller:** `ReportsController` inyecta ambos repositorios y, cuando `params.userId` existe, los consulta en paralelo con `asyncio.gather(..., return_exceptions=True)`. Cada fallo se registra y se traduce de forma independiente a ceros, por lo que una agregación caída no tumba el reporte. Sin `userId` ambos bloques quedan en cero.
-5. **Tests:** nuevo `test/test_reports_user_arqueo.py` cubre inclusión de totales/cantidades con `userId`, ceros sin `userId` y fallo independiente de cada agregación. Dirigidos `test_reports_cash_movements.py`, `test_reports_user_arqueo.py`, `test_shifts.py`, `test_cash_movements.py` y `test_app_settings_policy.py`: **64 passed**.
+5. **Tests:** nuevo `test/test_reports_user_arqueo.py` cubre inclusión de totales/cantidades con `userId`, ceros sin `userId`, fallo independiente de cada agregación y autenticación del router (dependencia declarada y rechazo sin token). Dirigidos `test_reports_cash_movements.py`, `test_reports_user_arqueo.py`, `test_shifts.py`, `test_cash_movements.py` y `test_app_settings_policy.py`: **66 passed**.
 6. **Verificación:** `ruff check` sobre lo tocado y `ty check` completo sin issues.
 7. **Sincronización `main` → `lite`:** el backend es compartido; `lite` hereda el cambio con `git merge main`. No se agregó endpoint, colección ni índice nuevo.
 8. **Sin commit.** Cambios locales en la rama `main`.
+
+### Ajuste: autenticación del reporte (2026-11-28)
+1. **Router:** `reports_router` se construye con `dependencies=[Depends(auth_middleware)]`, por lo que todos los endpoints de reportes exigen token. No se agregó restricción por rol ni por `userId`.
+2. **Tests:** `test/test_reports_user_arqueo.py` verifica que `auth_middleware` está declarado en el router y que una petición sin `Authorization` responde `401`.
+3. **Frontend:** sin cambios; ya envía `Authorization` en todas las peticiones.
+4. **Verificación:** `pytest` dirigido **66 passed**; `ruff check` sobre lo tocado y `ty check` completo sin issues.
+5. **Sin commit.** Cambios locales en la rama `main` (el commit base intencional es `0b1d4d7`).
 
