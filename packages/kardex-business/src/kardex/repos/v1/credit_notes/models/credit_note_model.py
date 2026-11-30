@@ -1,10 +1,11 @@
 from typing import Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from kardex.repos.v1.common.models import (
     SaleItem,
     ClientInfo,
     UserInfo,
+    validate_sale_item_tracking,
 )
 
 CreditNoteType = Literal["devolution", "amount"]
@@ -45,7 +46,10 @@ class BaseCreditNote(BaseModel):
 
 
 class CreateCreditNote(BaseCreditNote):
-    pass
+    @model_validator(mode="after")
+    def _validate_tracking(self) -> "CreateCreditNote":
+        validate_sale_item_tracking(self.returnedItems)
+        return self
 
 
 class ApproveCreditNote(BaseModel):

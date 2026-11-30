@@ -29,6 +29,8 @@ class BaseProduct(BaseModel):
     wholesaleUnitIndex: int = 0  # 0 = no definida, fallback a defaultUnitIndex
     priceUnitFactor: int = Field(default=1, ge=1)
     showBasicUnit: bool = True
+    trackExpirationAndBatchInInvoice: bool = False
+    trackUniqueIdInSale: bool = False
 
     @property
     def tracks_inventory(self) -> bool:
@@ -84,6 +86,8 @@ class UpdateProduct(BaseModel):
     wholesaleUnitIndex: int | None = None
     priceUnitFactor: int | None = Field(default=None, ge=1)
     showBasicUnit: bool | None = None
+    trackExpirationAndBatchInInvoice: bool | None = None
+    trackUniqueIdInSale: bool | None = None
 
 
 

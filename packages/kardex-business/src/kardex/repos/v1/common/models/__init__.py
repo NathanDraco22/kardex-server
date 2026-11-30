@@ -1,4 +1,10 @@
-from .sale_item import ProductItem, SaleItem, PaymentType, DiscountType
+from .sale_item import (
+    ProductItem,
+    SaleItem,
+    PaymentType,
+    DiscountType,
+    validate_sale_item_tracking,
+)
 from .client_info import ClientInfo
 from .user_info import UserInfo
 from .order_info import OrderInfo
@@ -13,6 +19,7 @@ from .payment_detail import PaymentDetail
 __all__ = [
     "ProductItem",
     "SaleItem",
+    "validate_sale_item_tracking",
     "PaymentType",
     "DiscountType",
     "ClientInfo",

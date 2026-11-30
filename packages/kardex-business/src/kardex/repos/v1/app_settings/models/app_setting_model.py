@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 CurrencyCode = Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]
+ProductFeatureScope = Literal["none", "all", "some"]
 
 
 class BaseAppSetting(BaseModel):
@@ -16,6 +17,7 @@ class BaseAppSetting(BaseModel):
     defaultPaymentTermDays: int = 30
     useHoldSales: bool = True
     useQuickProductSearch: bool = False
+    autoAddProductByCodeInTerminal: bool = True
     currency: CurrencyCode = "NIO"
     secondaryCurrency: CurrencyCode = "USD"
     exchangeRate: float = Field(default=0.0, ge=0)
@@ -35,6 +37,9 @@ class BaseAppSetting(BaseModel):
     roundUpInvoiceTotals: bool = False
     useClientPreferredPrices: bool = True
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
+    invoiceExpirationAndBatchMode: ProductFeatureScope = "none"
+    saleUniqueIdMode: ProductFeatureScope = "none"
+    saleUniqueIdLabel: str = Field(default="UID", min_length=1, max_length=32)
 
 
 class CreateAppSetting(BaseAppSetting):
@@ -52,6 +57,7 @@ class UpdateAppSetting(BaseModel):
     defaultPaymentTermDays: int | None = None
     useHoldSales: bool | None = None
     useQuickProductSearch: bool | None = None
+    autoAddProductByCodeInTerminal: bool | None = None
     currency: CurrencyCode | None = None
     secondaryCurrency: CurrencyCode | None = None
     exchangeRate: float | None = Field(default=None, ge=0)
@@ -71,6 +77,9 @@ class UpdateAppSetting(BaseModel):
     roundUpInvoiceTotals: bool | None = None
     useClientPreferredPrices: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
+    invoiceExpirationAndBatchMode: ProductFeatureScope | None = None
+    saleUniqueIdMode: ProductFeatureScope | None = None
+    saleUniqueIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 class AppSettingInDb(BaseAppSetting):
