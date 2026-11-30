@@ -198,6 +198,28 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
 
         await collection.bulk_write(update_operations, session=session)
 
+    async def bulk_upsert_product_sale_profiles(
+        self, product_sale_profiles: list[dict], session: Any
+    ) -> None:
+        if not product_sale_profiles:
+            return
+
+        collection = self._collection
+
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": product_sale_profile["branchId"],
+                    "productId": product_sale_profile["productId"],
+                },
+                {"$set": product_sale_profile},
+                upsert=True,
+            )
+            for product_sale_profile in product_sale_profiles
+        ]
+
+        await collection.bulk_write(update_operations, session=session)
+
     async def create_product_sale_profile_if_not_exist_with_session(
         self,
         branch_id: str,
