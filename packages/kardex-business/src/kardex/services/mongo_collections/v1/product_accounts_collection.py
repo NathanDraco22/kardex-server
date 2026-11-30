@@ -107,8 +107,11 @@ class ProductAccountsCollection(BaseMongoCollection):
         return result
 
     async def get_accounts_by_branch_id(
-        self, branch_id: str, product_ids: list[str], session: Any
+        self, branch_id: str, product_ids: list[str], session: Any = None
     ) -> list[dict[str, Any]]:
+        if not product_ids:
+            return []
+
         collection = self._collection
 
         cursor = collection.find(
@@ -122,6 +125,46 @@ class ProductAccountsCollection(BaseMongoCollection):
         res = await cursor.to_list(length=None)
 
         return res
+
+    async def bulk_upsert_product_accounts(
+        self, product_accounts: list[dict], session: Any
+    ) -> None:
+        if not product_accounts:
+            return
+
+        collection = self._collection
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": account["branchId"],
+                    "productId": account["productId"],
+                },
+                {"$set": account},
+                upsert=True,
+            )
+            for account in product_accounts
+        ]
+        await collection.bulk_write(update_operations, session=session)
+
+    async def bulk_create_product_accounts_if_not_exist(
+        self, product_accounts: list[dict], session: Any
+    ) -> None:
+        if not product_accounts:
+            return
+
+        collection = self._collection
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": account["branchId"],
+                    "productId": account["productId"],
+                },
+                {"$setOnInsert": account},
+                upsert=True,
+            )
+            for account in product_accounts
+        ]
+        await collection.bulk_write(update_operations, session=session)
 
     async def get_product_accounts_by_product(
         self,

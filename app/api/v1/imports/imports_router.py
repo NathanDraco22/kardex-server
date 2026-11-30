@@ -15,7 +15,7 @@ async def preview_import(
     type: str = Query(
         ...,
         description=(
-            "Tipo de importación: initialInventory, inventory, clients, suppliers, accountsPayable"
+            "Tipo de importación: initialInventory, inventory, branchInventory, clients, suppliers, accountsPayable"
         ),
     ),
     x_branch: str | None = Header(default=None, alias="X-Branch"),
@@ -40,6 +40,14 @@ async def create_inventory_import(
     file: UploadFile = File(...),
 ) -> ImportResponse:
     return await imports_controller.create_inventory_import(branch_id, file)
+
+
+@imports_router.post("/branch-inventory", response_model=ImportResponse)
+async def create_branch_inventory_import(
+    branch_id: str = Depends(get_branch_id),
+    file: UploadFile = File(...),
+) -> ImportResponse:
+    return await imports_controller.create_branch_inventory_import(branch_id, file)
 
 
 @imports_router.post("/clients", response_model=ImportResponse)
