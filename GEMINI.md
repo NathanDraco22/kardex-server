@@ -1,5 +1,18 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-11-30 (Cuentas en 0 para otras sucursales al importar en LITE)
+### Objetivo
+Al importar inventario inicial (`init-inventory`) o inventario (`inventory`) en modo LITE (`KardexConfig().createFullProductProfile == True`), crear las cuentas (`ProductAccounts`) y perfiles de venta (`ProductSaleProfiles`) en `0` para todas las demás sucursales, manteniendo las existencias, costos, precios, estadísticas, kárdex y documento de ajuste únicamente en la sucursal de importación.
+
+### Resumen Técnico
+- **`process_init_import.py`:** unificados `process_init_import` y `process_inventory_import` mediante el helper `_process_product_import`. Cuando `KardexConfig().createFullProductProfile` es `True`, consulta `BranchesRepository.get_all_branches()` y genera `ProductAccountInDb` (stock/costos en `0`) y `ProductSaleProfileInDb` (precios en `0`, `discounts=[]`) para cada sucursal distinta de `branch_id`.
+- **Tests:** nuevo `test/test_imports_lite_accounts.py` (`3 passed`) cubriendo `process_init_import` y `process_inventory_import` en modo LITE y estándar.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_imports_lite_accounts.py test/test_imports_preview.py test/test_imports_unit_scale.py test/test_imports_accounts_payable.py`: `15 passed`.
+
 ## Fecha: 2026-11-29 (Vencimiento/Lote en Facturas e Identificador Único en Ventas)
 ### Objetivo
 Permitir configurar en `AppSettings` si se capturan Fecha de Vencimiento/Lote en facturas e Identificador Único (UID) en ventas con alcance `none`, `all` o `some` (por producto), además de personalizar la etiqueta del identificador único. Vencimiento/Lote son informativos; el UID exige una unidad base y es único por documento.
