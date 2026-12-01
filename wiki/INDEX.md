@@ -99,7 +99,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 
 | Enlace | Qué encontrarás |
 | :--- | :--- |
-| [`modules/INDEX.md`](./modules/INDEX.md) | Catálogo de los **48 módulos**: prefijo, router/controller, repo, colección, proceso y guard. |
+| [`modules/INDEX.md`](./modules/INDEX.md) | Catálogo de los **51 módulos**: prefijo, router/controller, repo, colección, proceso y guard. |
 | [`modules/credit_notes.md`](./modules/credit_notes.md) | Notas de crédito: estados, emisión/aprobación/rechazo y trazabilidad. |
 | [`modules/composite.md`](./modules/composite.md) | Endpoints agregados (BFF) para cobranza. |
 | [`modules/app_settings.md`](./modules/app_settings.md) | Parámetros globales y `AppSettingsTool`. |
@@ -145,7 +145,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 
 | Observación | Impacto |
 | :--- | :--- |
-| Solo **4 de 48** módulos tienen ficha propia en `wiki/modules/`. | Usa [`modules/INDEX.md`](./modules/INDEX.md) para ubicar el resto. |
+| Solo **4 de 51** módulos tienen ficha propia en `wiki/modules/`. | Usa [`modules/INDEX.md`](./modules/INDEX.md) para ubicar el resto. |
 | `app/repos/v1/` está vacío. | Residuo de plantilla; la capa real está en `packages/kardex-business`. |
 | `test/test_demo.py` está vacío (0 bytes). | No lo tomes como suite de referencia. |
 | `expiration_logs_collection.py` declara `collection_name = "ExpirationLog"` y `onion-config.toml` registra `ExpirationLogs`. | Verifica el nombre antes de consultar esa colección directamente. |

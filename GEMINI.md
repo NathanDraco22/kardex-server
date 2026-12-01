@@ -1,5 +1,32 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — Fase 1 backend)
+### Objetivo
+Implementar el backend del módulo "Entrada por Compra a Proveedor": settings anidados, políticas puras de precio/features, colección `PurchaseEntries`, flujo `pending → approved/cancelled` con aprobación transaccional, gasto/CxP opcional e integración con historial por producto.
+
+### Resumen Técnico
+- **Settings:** `PurchaseEntrySettings`/`UpdatePurchaseEntrySettings` dentro de `AppSettingInDb`; `AppSettingsRepository` aplana actualizaciones anidadas a claves con punto (`purchaseEntries.useBonus`) para no borrar banderas hermanas. `AppSettingsPolicy` expone `purchaseEntries`/`usePurchaseEntries`.
+- **Policies:** `core/policies/inventory/purchase_entry_pricing_policy.py` (half-up, `effectiveBaseUnitCost` y `effectivePriceUnitCost` independientes, `calculate_totals` sobre `netLineTotal`) y `purchase_entry_feature_policy.py` (enforcement de módulo/bonificación/descuentos/precio de venta). Exportadas en `core/policies/__init__.py`.
+- **Datos:** `PurchaseEntry`, `PurchaseEntryItem` embebido, DTOs, `PurchaseEntryFilterParams`, `PurchaseEntriesCollection` con índices (incluye único parcial de `supplierDocNumber`), datasource perezoso y repository.
+- **Proceso:** `core/purchase_entry_register/` con manager, `_shared.py` y `process_purchase_entry_approval.py`. Crear deja la compra en `pending` sin tocar stock/gastos; aprobar confirma `useKardex`/`registerAsExpense` dentro de una transacción y usa actualización condicional `status == "pending"` (`modified_count == 1`) para impedir doble aprobación. Retry de `OperationFailure` 112 y traducción de 11000 a duplicado.
+- **Inventario:** Kárdex usa `InventoryBatchTransformer`/`InventoryEngine` con `subtype="purchase"`; modo Directo usa `bulk_add_product_accounts_direct` (sobrescribe `averageCost`/`lastCost`, no genera `ProductTransaction`; limitación documentada).
+- **Gasto/CxP:** se crea dentro de la misma transacción con `docNumber=""` para que `ExpensesRepository` genere el número; contado crea pago y estado `paid`; crédito usa `status="open"` y vencimiento por `supplier.creditDays`.
+- **API:** `POST/GET/GET id/PATCH/DELETE/POST approve/POST cancel` en `/purchase-entries`, con `auth_middleware`, `branchId` desde `kardexCtx`, `createdBy`/`approvedBy`/`cancelledBy` desde JWT y rechazo de lecturas de otra sucursal.
+- **Historial:** `EntryHistoryInDb.source` (`entry`/`purchase`) y `GET /entry-histories/by-product/{product_id}` combina `EntryDocs` con compras `approved` (`isDeleted=False`), mapeando `cost` como `effectivePriceUnitCost`.
+- **Coexistencia con `EntryDocs`:** el manager rechaza un `supplierDocNumber` ya registrado en `EntryDocs` para evitar doble entrada; cancelar/eliminar una compra `pending` libera el número por el índice parcial.
+- **Tests:** nuevo `test/test_purchase_entries.py` con vectores de precio, feature policy, settings parciales, contador, ciclo de vida, duplicados, aislamiento por sucursal, gasto contado/crédito, perfiles de venta, concurrencia, modo Directo y mapper de historial.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: limpio.
+- `ty check`: limpio.
+- `python -c "import main"`: OK.
+- `pytest test/test_purchase_entries.py test/test_app_settings_policy.py test/test_policies_public_api.py`: **69 passed**.
+
+### Notas
+- **Sincronización `main` → `lite` pendiente** para esta entrega del backend de compras.
+- Sin merge ni push; cambios locales en la rama `feat/purchase-entries` del worktree.
+- `onion crud-mongo` generó el scaffold; se movió la capa de dominio a `packages/kardex-business` y se eliminaron los residuos `app/repos`, `app/services/mongo_collections`, `mongo_service.py` y `base_mongo_collection.py`.
+
 ## Fecha: 2026-12-01 (Ventas con tarjeta y crédito informativas en Arqueo de Usuarios)
 ### Objetivo
 Incluir los totales y conteos informativos de ventas con tarjeta (`card`) y ventas a crédito (`credit`) en el endpoint composite de arqueo de usuarios (`GET /api/v1/composite/users-cash-arqueo`), sin afectar los montos de efectivo.

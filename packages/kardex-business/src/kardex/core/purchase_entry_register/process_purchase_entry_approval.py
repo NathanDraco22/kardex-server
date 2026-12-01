@@ -240,7 +240,9 @@ async def process_purchase_entry_approval(
                 )
 
             if new_sale_profiles:
-                await profile_col.bulk_create_product_sale_profiles(
+                # Se usa upsert (no `$setOnInsert`) porque `InventoryEngine`
+                # pudo crear el perfil con precios en 0 al registrar la entrada.
+                await profile_col.bulk_upsert_product_sale_profiles(
                     new_sale_profiles,
                     session=session,
                 )

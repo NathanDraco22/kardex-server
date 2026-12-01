@@ -27,6 +27,10 @@ from kardex.repos.v1.app_settings import (
 from kardex.repos.v1.branches.models.branch_model import BranchInDb
 from kardex.repos.v1.common.filter_params import PurchaseEntryFilterParams
 from kardex.repos.v1.common.models import UserInfo
+from kardex.repos.v1.entry_histories import (
+    EntryHistoriesRepository,
+    purchase_entry_to_entry_history,
+)
 from kardex.repos.v1.expenses import ExpenseInDb
 from kardex.repos.v1.products import ProductInDb
 from kardex.repos.v1.products.models.product_model import ExtraUnit
@@ -45,6 +49,7 @@ from kardex.tools import (
     DocumentAlreadyExists,
     InvalidOperation,
 )
+from kardex.services.mongo_collections.v1 import PurchaseEntriesCollection
 from kardex.tools.app_settings_tool import AppSettingsTool
 from test.mock_helpers import fake
 
@@ -1003,6 +1008,7 @@ def _fake_profiles_collection(profile: dict | None = None) -> Any:
         ),
         bulk_create_product_sale_profiles=AsyncMock(),
         bulk_update_product_sale_profiles=AsyncMock(),
+        bulk_upsert_product_sale_profiles=AsyncMock(),
     )
 
 
@@ -1250,7 +1256,7 @@ def test_approval_creates_sale_profile_when_missing(monkeypatch):
         )
     )
 
-    profiles = profile_col.bulk_create_product_sale_profiles.call_args.args[0]
+    profiles = profile_col.bulk_upsert_product_sale_profiles.call_args.args[0]
     assert profiles[0]["salePrice2"] == 12000
     assert profiles[0]["salePrice"] == 0
     assert profiles[0]["discounts"] == []
@@ -1436,3 +1442,87 @@ def test_controller_requires_branch_context():
         asyncio.run(controller.get_purchase_entry_by_id("pe1"))
 
     assert error.value.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Product entry history integration
+# ---------------------------------------------------------------------------
+
+
+def test_purchase_maps_to_entry_history_contract():
+    purchase = _purchase_entry()
+
+    history = purchase_entry_to_entry_history(purchase)
+
+    assert history.source == "purchase"
+    assert history.id == "pe1"
+    assert history.docNumber == "F-001"
+    assert history.supplier.name == "Proveedor Uno"
+    assert history.branchId == "b1"
+    assert history.createdBy.id == "creator"
+    assert history.items[0].cost == 6413
+    assert history.items[0].quantity == 360
+    assert history.items[0].priceUnitFactor == 30
+
+
+def test_entry_history_repository_merges_approved_purchases():
+    purchase = _purchase_entry()
+    entry_history = {
+        "id": "entry-1",
+        "supplierId": "s0",
+        "supplier": {"name": "Proveedor Antiguo"},
+        "docNumber": "E-001",
+        "docDate": DOC_DATE - 5000,
+        "branchId": "b1",
+        "description": "",
+        "items": [],
+        "createdBy": {"id": "u0", "name": "Antiguo"},
+        "createdAt": DOC_DATE - 5000,
+    }
+    entry_ds = _mock_repo(
+        get_entry_docs_by_product_id=AsyncMock(
+            return_value=[entry_history]
+        ),
+    )
+    purchase_ds = _mock_repo(
+        get_approved_purchase_entries_by_product_id=AsyncMock(
+            return_value=[purchase.model_dump()]
+        ),
+    )
+    repo = EntryHistoriesRepository(
+        entry_histories_ds=entry_ds,
+        purchase_entries_ds=purchase_ds,
+    )
+
+    histories = asyncio.run(repo.get_entry_docs_by_product_id("p1"))
+
+    assert [history.source for history in histories] == ["purchase", "entry"]
+    purchase_ds.get_approved_purchase_entries_by_product_id.assert_awaited_once_with(
+        "p1"
+    )
+    entry_ds.get_entry_docs_by_product_id.assert_awaited_once_with("p1")
+
+
+def test_collection_queries_only_approved_and_not_deleted_purchases():
+    cursor = MagicMock()
+    cursor.sort.return_value = cursor
+    cursor.limit.return_value = cursor
+    cursor.to_list = AsyncMock(return_value=[])
+    cursor.close = AsyncMock()
+
+    raw_collection = MagicMock()
+    raw_collection.find.return_value = cursor
+
+    collection = PurchaseEntriesCollection.__new__(PurchaseEntriesCollection)
+    collection._collection = raw_collection
+
+    asyncio.run(
+        collection.fetch_approved_purchase_entries_by_product_id("p1")
+    )
+
+    query = raw_collection.find.call_args.args[0]
+    assert query == {
+        "items.productId": "p1",
+        "status": "approved",
+        "isDeleted": False,
+    }
