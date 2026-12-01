@@ -38,7 +38,7 @@ from ._shared import (
 def _build_sale_price_plan(
     items: list[PurchaseEntryItem],
     branch_id: str,
-    profiles: dict[str, dict[str, Any]],
+    profiles: dict[tuple[str, str], dict[str, Any]],
 ) -> tuple[list[UpdateSaleProfileOperation], list[dict[str, Any]]]:
     updates: list[UpdateSaleProfileOperation] = []
     new_profiles: list[dict[str, Any]] = []
@@ -48,7 +48,7 @@ def _build_sale_price_plan(
             continue
 
         field = SALE_PRICE_FIELDS.get(item.selectedPriceLevel, "salePrice")
-        profile = profiles.get(item.productId)
+        profile = profiles.get((branch_id, item.productId))
         previous = int(profile.get(field) or 0) if profile else 0
         item.previousSalePrice = previous
 
@@ -143,22 +143,28 @@ async def process_purchase_entry_approval(
 
             sale_price_updates: list[UpdateSaleProfileOperation] = []
             new_sale_profiles: list[dict[str, Any]] = []
-            if feature.allows_sale_price_update and any(
-                item.updatedSalePrice is not None and item.updatedSalePrice > 0
+            items_with_sale_price = [
+                item
                 for item in items
-            ):
-                profiles: dict[str, dict[str, Any]] = {}
-                for item in items:
-                    profile = (
-                        await profile_col
-                        .fetch_product_sale_profile_by_branch_product_with_session(
-                            purchase.branchId,
-                            item.productId,
-                            session,
-                        )
+                if item.updatedSalePrice is not None
+                and item.updatedSalePrice > 0
+            ]
+            if feature.allows_sale_price_update and items_with_sale_price:
+                profile_documents = (
+                    await profile_col
+                    .fetch_product_sale_profiles_by_branch_products_with_session(
+                        purchase.branchId,
+                        [item.productId for item in items_with_sale_price],
+                        session,
                     )
-                    if profile is not None:
-                        profiles[item.productId] = profile
+                )
+                profiles: dict[tuple[str, str], dict[str, Any]] = {
+                    (
+                        str(profile.get("branchId") or purchase.branchId),
+                        str(profile.get("productId") or ""),
+                    ): profile
+                    for profile in profile_documents
+                }
 
                 sale_price_updates, new_sale_profiles = _build_sale_price_plan(
                     items,

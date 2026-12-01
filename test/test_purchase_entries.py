@@ -48,7 +48,10 @@ from kardex.tools import (
     DocumentAlreadyExists,
     InvalidOperation,
 )
-from kardex.services.mongo_collections.v1 import PurchaseEntriesCollection
+from kardex.services.mongo_collections.v1 import (
+    ProductSaleProfilesCollection,
+    PurchaseEntriesCollection,
+)
 from kardex.tools.app_settings_tool import AppSettingsTool
 from test.mock_helpers import fake
 
@@ -1000,10 +1003,21 @@ def _fake_accounts_collection() -> Any:
     )
 
 
-def _fake_profiles_collection(profile: dict | None = None) -> Any:
+def _fake_profiles_collection(
+    profile: dict | None = None,
+    *,
+    profiles: list[dict] | None = None,
+) -> Any:
+    bulk_profiles = profiles
+    if bulk_profiles is None:
+        bulk_profiles = [profile] if profile is not None else []
+
     return _mock_repo(
         fetch_product_sale_profile_by_branch_product_with_session=AsyncMock(
             return_value=profile
+        ),
+        fetch_product_sale_profiles_by_branch_products_with_session=AsyncMock(
+            return_value=bulk_profiles
         ),
         bulk_create_product_sale_profiles=AsyncMock(),
         bulk_update_product_sale_profiles=AsyncMock(),
@@ -1217,16 +1231,115 @@ def test_approval_updates_sale_profile_using_server_previous_price(
         )
     )
 
-    fetch_args = (
+    bulk_fetch = (
+        profile_col.fetch_product_sale_profiles_by_branch_products_with_session
+    )
+    bulk_fetch.assert_awaited_once()
+    assert bulk_fetch.call_args.args[0] == "b1"
+    assert bulk_fetch.call_args.args[1] == ["p1"]
+    (
         profile_col.fetch_product_sale_profile_by_branch_product_with_session
-    ).call_args.args
-    assert fetch_args[0] == "b1"
-    assert fetch_args[1] == "p1"
+    ).assert_not_awaited()
 
     operations = profile_col.bulk_update_product_sale_profiles.call_args.args[0]
     assert operations[0].data == {"salePrice": 12000}
     assert mark_fields["items"][0]["previousSalePrice"] == 10000
     assert mark_fields["items"][0]["updatedSalePrice"] == 12000
+
+
+def test_approval_bulk_loads_profiles_only_for_edited_items(monkeypatch):
+    purchase = _purchase_entry(
+        items=[
+            _item(productId="p1"),
+            _item(productId="p2", updatedSalePrice=12000),
+            _item(productId="p3"),
+        ]
+    )
+    purchase_col, mark_fields = _fake_purchase_collection(purchase)
+    account_col = _fake_accounts_collection()
+    profile_col = _fake_profiles_collection(
+        profiles=[
+            {"branchId": "b1", "productId": "p2", "salePrice": 10000},
+        ]
+    )
+    stats_col = _fake_stats_collection()
+    transaction_col = _fake_transactions_collection()
+    expenses_repo, _ = _fake_expense_repo()
+    _patch_approval_process(
+        monkeypatch,
+        purchase_col=purchase_col,
+        account_col=account_col,
+        profile_col=profile_col,
+        stats_col=stats_col,
+        transaction_col=transaction_col,
+        expenses_repo=expenses_repo,
+    )
+
+    asyncio.run(
+        proc_mod.process_purchase_entry_approval(
+            purchase,
+            UserInfo(id="u2", name="Supervisor"),
+            use_kardex=False,
+            register_as_expense=False,
+            feature=_features(),
+            supplier=_supplier(),
+            is_commerce_branch=True,
+        )
+    )
+
+    bulk_fetch = (
+        profile_col.fetch_product_sale_profiles_by_branch_products_with_session
+    )
+    bulk_fetch.assert_awaited_once()
+    assert bulk_fetch.call_args.args[:2] == ("b1", ["p2"])
+    (
+        profile_col.fetch_product_sale_profile_by_branch_product_with_session
+    ).assert_not_awaited()
+
+    operations = profile_col.bulk_update_product_sale_profiles.call_args.args[0]
+    assert [operation.productId for operation in operations] == ["p2"]
+    assert operations[0].data == {"salePrice": 12000}
+    assert mark_fields["items"][0]["previousSalePrice"] == 0
+    assert mark_fields["items"][1]["previousSalePrice"] == 10000
+    assert mark_fields["items"][2]["previousSalePrice"] == 0
+
+
+def test_approval_skips_profile_reads_without_sale_price_edits(monkeypatch):
+    purchase = _purchase_entry()
+    purchase_col, _ = _fake_purchase_collection(purchase)
+    account_col = _fake_accounts_collection()
+    profile_col = _fake_profiles_collection()
+    stats_col = _fake_stats_collection()
+    transaction_col = _fake_transactions_collection()
+    expenses_repo, _ = _fake_expense_repo()
+    _patch_approval_process(
+        monkeypatch,
+        purchase_col=purchase_col,
+        account_col=account_col,
+        profile_col=profile_col,
+        stats_col=stats_col,
+        transaction_col=transaction_col,
+        expenses_repo=expenses_repo,
+    )
+
+    asyncio.run(
+        proc_mod.process_purchase_entry_approval(
+            purchase,
+            UserInfo(id="u2", name="Supervisor"),
+            use_kardex=False,
+            register_as_expense=False,
+            feature=_features(),
+            supplier=_supplier(),
+            is_commerce_branch=True,
+        )
+    )
+
+    (
+        profile_col.fetch_product_sale_profiles_by_branch_products_with_session
+    ).assert_not_awaited()
+    (
+        profile_col.fetch_product_sale_profile_by_branch_product_with_session
+    ).assert_not_awaited()
 
 
 def test_approval_creates_sale_profile_when_missing(monkeypatch):
@@ -1638,3 +1751,34 @@ def test_collection_queries_only_approved_and_not_deleted_purchases():
         "status": "approved",
         "isDeleted": False,
     }
+
+
+def test_collection_bulk_loads_sale_profiles_with_single_in_query():
+    cursor = MagicMock()
+    cursor.to_list = AsyncMock(return_value=[])
+    raw_collection = MagicMock()
+    raw_collection.find.return_value = cursor
+
+    collection = ProductSaleProfilesCollection.__new__(
+        ProductSaleProfilesCollection
+    )
+    collection._collection = raw_collection
+    session = object()
+
+    result = asyncio.run(
+        collection.fetch_product_sale_profiles_by_branch_products_with_session(
+            "b1",
+            ["p1", "p1", "p2"],
+            session,
+        )
+    )
+
+    assert result == []
+    raw_collection.find.assert_called_once_with(
+        {
+            "branchId": "b1",
+            "productId": {"$in": ["p1", "p2"]},
+        },
+        session=session,
+    )
+    cursor.to_list.assert_awaited_once_with(length=None)

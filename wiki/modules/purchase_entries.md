@@ -56,6 +56,19 @@ semántica que ya usa el frontend:
   sucursal, igual que el selector multi-sucursal del frontend. Por eso la
   política permite explícitamente ese caso aunque `branches` esté vacío.
 
+## Aprobación: lectura en bloque de perfiles de venta
+
+`process_purchase_entry_approval` recalcula las líneas y, si la función de
+actualización de precio de venta está habilitada, filtra los ítems con
+`updatedSalePrice > 0` y lee sus perfiles en **una sola** consulta
+`ProductSaleProfiles` por `branchId` + `productId: {$in: [...]}`, usando la
+sesión de la transacción. El mapa se indexa por `(branchId, productId)` y de
+ahí salen `previousSalePrice` y el plan de actualización. Los ítems sin precio
+editado no generan lecturas.
+
+Método de colección:
+`ProductSaleProfilesCollection.fetch_product_sale_profiles_by_branch_products_with_session`.
+
 ## Pruebas
 
 `test/test_purchase_entries_http.py` monta el router con overrides de
@@ -70,4 +83,7 @@ autenticación y del repositorio, y cubre:
 - Introspección: las 7 rutas declaran `get_branch_id`.
 
 `test/test_purchase_entries.py` prueba también la validación a nivel de
-controller (`403`/`404`) y conserva la aislación por sucursal en repos.
+controller (`403`/`404`), conserva la aislación por sucursal en repos y cubre
+la lectura en bloque de perfiles: N ítems con un solo precio editado hacen una
+sola llamada con el subconjunto editado, y una compra sin ediciones no consulta
+perfiles.
