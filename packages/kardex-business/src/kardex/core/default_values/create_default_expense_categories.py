@@ -20,6 +20,7 @@ default_categories = [
     "Limpieza y Aseo",
     "Seguridad",
     "Viáticos",
+    "Compra a Proveedor",
 ]
 
 

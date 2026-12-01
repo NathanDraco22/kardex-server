@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools
 from .data.app_settings_datasource import AppSettingsDataSource
 from .models.app_setting_model import (
@@ -5,6 +7,24 @@ from .models.app_setting_model import (
     UpdateAppSetting,
     AppSettingInDb,
 )
+
+
+def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Aplana diccionarios anidados a claves con punto para `$set` parcial.
+
+    Evita que actualizar `purchaseEntries.useBonus` reemplace todo el objeto
+    `purchaseEntries` y borre las banderas hermanas.
+    """
+
+    flat: dict[str, Any] = {}
+    for key, value in data.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if isinstance(value, dict):
+            if value:
+                flat.update(_flatten_update(value, path))
+        else:
+            flat[path] = value
+    return flat
 
 
 class AppSettingsRepository:
@@ -72,7 +92,9 @@ class AppSettingsRepository:
     async def update_app_setting_by_id(
         self, app_setting_id: str, app_setting: UpdateAppSetting
     ) -> AppSettingInDb | None:
-        update_data = app_setting.model_dump(exclude_unset=True)
+        update_data = _flatten_update(
+            app_setting.model_dump(exclude_unset=True)
+        )
         if not update_data:
             return await self.get_app_setting_by_id(app_setting_id)
 

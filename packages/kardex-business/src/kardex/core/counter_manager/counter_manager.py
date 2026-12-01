@@ -85,6 +85,12 @@ class CounterManager:
         formatted = str(res.value).zfill(4)
         return formatted
 
+    async def next_purchase_entry_number(self, session: Any = None) -> str:
+        res = await self.counters_repository.increment_counter(
+            "purchaseEntryNumber", session
+        )
+        return f"C-{str(res.value).zfill(4)}"
+
     async def next_expense_number(self, session: Any = None) -> str:
         res = await self.counters_repository.increment_counter("expenseNumber", session)
         formatted = str(res.value).zfill(4)

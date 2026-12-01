@@ -15,6 +15,7 @@ TransactionSubType = Literal[
     "loss",
     "credit_note",
     "invoice_cancellation",
+    "purchase",
 ]
 
 
