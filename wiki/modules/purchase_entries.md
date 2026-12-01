@@ -86,6 +86,21 @@ editado no generan lecturas.
 Método de colección:
 `ProductSaleProfilesCollection.fetch_product_sale_profiles_by_branch_products_with_session`.
 
+## Settings: PATCH con `null`
+
+`AppSettingsRepository._flatten_update` omite los `None` de `purchaseEntries` y
+de todas sus banderas (`purchaseEntries.enabled`, `useBonus`, etc.) antes de
+construir el `$set`. El objeto y sus campos no son nullable en
+`AppSettingInDb`, así que un PATCH con `null` explícito ya no puede dejar la
+configuración inválida:
+
+- `{"purchaseEntries": null}` o solo banderas `null` → no se escribe nada; el
+  repositorio devuelve la configuración actual.
+- Un PATCH mixto escribe únicamente las banderas no nulas y conserva las
+  hermanas.
+- El resto de settings nullable mantiene su comportamiento anterior (por
+  ejemplo `companyLogoUrl: null` se sigue escribiendo).
+
 ## Pruebas
 
 `test/test_purchase_entries_http.py` monta el router con overrides de

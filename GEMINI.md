@@ -1,5 +1,34 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección de revisión backend)
+### Objetivo
+Corregir los hallazgos aprobados **C-01, A-01, M-03 y M-04** del reporte de revisión del módulo, sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **C-01 (sucursal):** los 7 endpoints de `/purchase-entries` resuelven la sucursal con `Depends(get_branch_id)` (`X-Branch`/`branch-id`) y la pasan al controller. Se eliminó `_resolve_branch_id` y el uso de `kardexCtx`; no se registró `multi_tenant_middleware`. El controller valida usuario autenticado (`401`), existencia de la sucursal con `BranchesTool` (`404`) y pertenencia con `PurchaseEntryBranchAccessPolicy` (`403`). La política vive en `core/policies/purchase_entries/branch_access_policy.py`.
+- **A-01 (perfiles):** nueva lectura en bloque `ProductSaleProfilesCollection.fetch_product_sale_profiles_by_branch_products_with_session(branchId, productIds, session)` con `$in` y deduplicación. La aprobación filtra primero los ítems con `updatedSalePrice > 0`, hace una sola consulta y arma el mapa `(branchId, productId) -> perfil` usado para `previousSalePrice` y el plan de actualización.
+- **M-03 (snapshots):** `resolve_unit_metadata` deriva `unitName` del `conversionFactor` validado (base o `extraUnit` coincidente) e ignora el `unitName` del cliente; `priceUnitName` sale del `extraUnit` cuyo factor coincide con `priceUnitFactor` (factor 1 o sin coincidencia → unidad base). `standardUnitName`/`standardUnitFactor` conservan la unidad por defecto del producto.
+- **M-04 (settings):** `_flatten_update` omite los `None` de `purchaseEntries` y sus banderas. Un PATCH solo con `null` no escribe nada; un PATCH mixto escribe solo las banderas no nulas y conserva las hermanas. El resto de settings nullable mantiene el comportamiento previo.
+
+### Decisión sobre `branches=[]`
+`branches=[]` significa **ninguna sucursal asignada**, no "todas": el frontend exige al menos una al crear usuarios y filtra por `user.branches.contains(...)`. Los roles `Admin` y el usuario `root` pueden operar cualquier sucursal existente, igual que el selector multi-sucursal del frontend. La semántica quedó documentada en `wiki/modules/purchase_entries.md`.
+
+### Tests
+- Nuevo `test/test_purchase_entries_http.py`: `X-Branch` válido, `branch-id` legacy, sin header (`400`), sucursal ajena (`403`), inexistente (`404`), usuario sin sucursales (`403`), admin sin lista (`200`) e introspección de las 7 rutas con `get_branch_id`.
+- `test/test_purchase_entries.py`: validación de controller (`403`/`404`), lectura en bloque de perfiles solo para ítems editados, cero lecturas sin ediciones y `$in` deduplicado en la colección.
+- Nuevo `test/test_purchase_entry_unit_snapshots.py`: `defaultUnitIndex != priceUnitIndex`, `priceUnitFactor` `30`/`1`, factor sin `extraUnit` y `unitName` conflictivo del cliente.
+- Nuevo `test/test_app_settings_purchase_entries_null.py`: `purchaseEntries`/banderas `null`, banderas hermanas, `AppSettingInDb` válido y `None` en otros settings.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: `IMPORT_OK`
+- `pytest test/ -q`: **633 passed**
+
+### Notas
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+- Wiki del módulo: `wiki/modules/purchase_entries.md` (enlazada desde `wiki/modules/INDEX.md`).
+
 ## Fecha: 2026-12-01 (Módulo Ingreso por Compras — Fase 1 backend)
 ### Objetivo
 Implementar el backend del módulo "Entrada por Compra a Proveedor": settings anidados, políticas puras de precio/features, colección `PurchaseEntries`, flujo `pending → approved/cancelled` con aprobación transaccional, gasto/CxP opcional e integración con historial por producto.

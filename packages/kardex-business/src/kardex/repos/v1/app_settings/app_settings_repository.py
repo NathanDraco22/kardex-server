@@ -9,16 +9,32 @@ from .models.app_setting_model import (
 )
 
 
+PURCHASE_ENTRIES_SETTINGS_KEY = "purchaseEntries"
+
+
+def _is_purchase_entries_path(path: str) -> bool:
+    return path == PURCHASE_ENTRIES_SETTINGS_KEY or path.startswith(
+        f"{PURCHASE_ENTRIES_SETTINGS_KEY}."
+    )
+
+
 def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     """Aplana diccionarios anidados a claves con punto para `$set` parcial.
 
     Evita que actualizar `purchaseEntries.useBonus` reemplace todo el objeto
     `purchaseEntries` y borre las banderas hermanas.
+
+    Los `None` de `purchaseEntries` y de sus banderas se omiten porque el
+    objeto y sus campos no son nullable en `AppSettingInDb`. El resto de
+    settings conserva el comportamiento actual: un `None` explícito se escribe
+    (por ejemplo `companyLogoUrl`).
     """
 
     flat: dict[str, Any] = {}
     for key, value in data.items():
         path = f"{prefix}.{key}" if prefix else key
+        if value is None and _is_purchase_entries_path(path):
+            continue
         if isinstance(value, dict):
             if value:
                 flat.update(_flatten_update(value, path))
