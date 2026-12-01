@@ -1529,7 +1529,10 @@ def test_collection_index_frees_cancelled_supplier_documents():
     assert supplier_doc_index.document["unique"] is True
     partial = supplier_doc_index.document["partialFilterExpression"]
     assert partial["isDeleted"] is False
-    assert partial["status"] == {"$in": ["pending", "approved"]}
+    assert partial["$or"] == [
+        {"status": "pending"},
+        {"status": "approved"},
+    ]
 
 
 def test_collection_queries_only_approved_and_not_deleted_purchases():

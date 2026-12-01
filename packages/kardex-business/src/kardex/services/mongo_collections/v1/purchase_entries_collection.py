@@ -239,10 +239,16 @@ class PurchaseEntriesCollection(BaseMongoCollection):
                 IndexModel(
                     [("supplierId", 1), ("supplierDocNumber", 1)],
                     unique=True,
+                    # `$in` no está soportado en partialFilterExpression;
+                    # se usa `$or` de igualdades para excluir `cancelled`
+                    # y liberar el número al cancelar.
                     partialFilterExpression={
                         "supplierDocNumber": {"$gt": ""},
                         "isDeleted": False,
-                        "status": {"$in": ["pending", "approved"]},
+                        "$or": [
+                            {"status": "pending"},
+                            {"status": "approved"},
+                        ],
                     },
                 ),
                 IndexModel([("items.productId", 1)]),
