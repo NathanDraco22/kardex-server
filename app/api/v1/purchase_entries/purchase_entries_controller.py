@@ -73,7 +73,7 @@ class PurchaseEntriesController:
             branch_id=branch_id,
             user_branches=user.branches,
             role_name=user.userRole.name,
-            username=user.username,
+            user_id=user.id,
         )
         if not decision.allowed:
             raise HTTPException(

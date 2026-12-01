@@ -52,9 +52,11 @@ semántica que ya usa el frontend:
 
 - El diálogo de creación de usuarios exige seleccionar al menos una sucursal.
 - Las pantallas de selección filtran por `user.branches.contains(branch.id)`.
-- Un usuario con rol `Admin` (o el usuario `root`) sí puede operar cualquier
-  sucursal, igual que el selector multi-sucursal del frontend. Por eso la
-  política permite explícitamente ese caso aunque `branches` esté vacío.
+- Un usuario con rol `Admin` (o el usuario `root`, identificado por
+  `id="root"`, no por su `username`) sí puede operar cualquier sucursal, igual
+  que el selector multi-sucursal del frontend. Por eso la política permite
+  explícitamente ese caso aunque `branches` esté vacío. Una cuenta no-root con
+  username `root` no hereda ese bypass.
 
 ## Snapshots de unidad
 
@@ -112,7 +114,13 @@ autenticación y del repositorio, y cubre:
 - Sucursal fuera de `user.branches` → `403`.
 - Sucursal inexistente → `404`.
 - Usuario sin sucursales → `403`; `Admin` sin lista explícita → `200`.
+- `id="root"` sin sucursales → `200`; usuario no-root con username `root` y
+  otra sucursal → `403`.
 - Introspección: las 7 rutas declaran `get_branch_id`.
+
+La política pura `PurchaseEntryBranchAccessPolicy` se prueba en
+`test/test_purchase_entry_branch_access_policy.py`: root por `id`, usuario
+no-root llamado `root`, `Admin`, `branches=[]` y coincidencia case-sensitive.
 
 `test/test_purchase_entries.py` prueba también la validación a nivel de
 controller (`403`/`404`), conserva la aislación por sucursal en repos y cubre

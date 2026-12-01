@@ -1,5 +1,26 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección A-02)
+### Objetivo
+Corregir el hallazgo **A-02 (ALTO)**: el bypass de sucursal de `root` se resolvía por `username`, permitiendo que una cuenta no-root llamada `root` operara cualquier sucursal. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Política:** `PurchaseEntryBranchAccessPolicy.evaluate` recibe `user_id: str | None = None` en lugar de `username`; el bypass usa `(user_id or "").strip() == "root"` (exacto, case-sensitive) y se conserva el bypass de `role_name == "Admin"`. El docstring aclara que el root real se identifica por `id="root"` y usa `username="Neptuno"`.
+- **Controller:** `PurchaseEntriesController._validate_branch` pasa `user_id=user.id`; `user.username` sigue usándose solo como nombre visible del actor.
+- **Tests:** nuevo `test/test_purchase_entry_branch_access_policy.py` cubre root por ID sin sucursales, usuario no-root con username `root`, `Admin` sin lista, `Vendedor` con `branches=[]` y coincidencia case-sensitive. `test/test_purchase_entries_http.py` agrega root por ID (`200`) y usuario autenticado con username `root` e id distinto (`403`); el override de auth usa el mismo usuario que devuelve el repo.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta que el bypass de root se resuelve por `id`, no por username, y lista los nuevos casos de prueba.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ruff check` sobre los tests tocados: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **640 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `fix(server): identify root by user id in purchase branch policy`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
 ## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección de revisión backend)
 ### Objetivo
 Corregir los hallazgos aprobados **C-01, A-01, M-03 y M-04** del reporte de revisión del módulo, sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.

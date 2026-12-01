@@ -11,6 +11,10 @@ class PurchaseEntryBranchAccessPolicy:
     ninguna asignada. Los roles ``Admin`` y el usuario ``root`` sí pueden
     operar cualquier sucursal, igual que el selector de sucursales de la app.
 
+    El usuario ``root`` se identifica por su ``id`` (``"root"``), no por su
+    ``username``: el root real usa ``username="Neptuno"`` y una cuenta llamada
+    ``"root"`` no debe heredar el bypass.
+
     La política no consulta repositorios: el controller resuelve el usuario,
     valida que la sucursal exista y le entrega los datos ya cargados.
     """
@@ -21,9 +25,9 @@ class PurchaseEntryBranchAccessPolicy:
         branch_id: str,
         user_branches: list[str],
         role_name: str | None = None,
-        username: str | None = None,
+        user_id: str | None = None,
     ) -> PolicyDecision:
-        if (username or "").strip().lower() == "root":
+        if (user_id or "").strip() == "root":
             return PolicyDecision(allowed=True)
         if role_name == "Admin":
             return PolicyDecision(allowed=True)

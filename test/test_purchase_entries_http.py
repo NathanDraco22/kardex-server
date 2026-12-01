@@ -19,9 +19,10 @@ def _user(
     branches: list[str] | None = None,
     role_name: str = "Vendedor",
     username: str = "juan",
+    user_id: str = "u1",
 ) -> Any:
     return SimpleNamespace(
-        id="u1",
+        id=user_id,
         username=username,
         branches=["b1"] if branches is None else branches,
         userRole=SimpleNamespace(name=role_name),
@@ -33,11 +34,6 @@ def _repo() -> Any:
         get_paginated_purchase_entries=AsyncMock(return_value=[]),
         get_purchase_entry_by_id=AsyncMock(return_value=None),
     )
-
-
-def _fake_auth(req: Request) -> None:
-    req.state.auth_user_id = "u1"
-    req.state.auth_username = "juan"
 
 
 def _branches_tool() -> Any:
@@ -67,6 +63,11 @@ def _client(monkeypatch, *, user: Any, repo: Any) -> TestClient:
         router_module.purchase_entries_router,
         prefix=PURCHASE_ENTRIES_URL,
     )
+
+    def _fake_auth(req: Request) -> None:
+        req.state.auth_user_id = user.id
+        req.state.auth_username = user.username
+
     app.dependency_overrides[router_module.auth_middleware] = _fake_auth
     monkeypatch.setattr(
         router_module,
@@ -181,6 +182,36 @@ def test_list_allows_admin_without_explicit_branches(monkeypatch):
     )
 
     assert response.status_code == 200
+
+
+def test_list_allows_root_user_id_without_explicit_branches(monkeypatch):
+    client = _client(
+        monkeypatch,
+        user=_user(branches=[], user_id="root", username="Neptuno"),
+        repo=_repo(),
+    )
+
+    response = client.get(
+        PURCHASE_ENTRIES_URL,
+        headers={"X-Branch": "b2"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_list_rejects_non_root_user_with_username_root(monkeypatch):
+    client = _client(
+        monkeypatch,
+        user=_user(branches=["b1"], user_id="u1", username="root"),
+        repo=_repo(),
+    )
+
+    response = client.get(
+        PURCHASE_ENTRIES_URL,
+        headers={"X-Branch": "b2"},
+    )
+
+    assert response.status_code == 403
 
 
 def _dependency_calls(dependant: Any) -> set[Any]:
