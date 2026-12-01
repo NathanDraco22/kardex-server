@@ -22,7 +22,7 @@
 
 **Decisión (2026-12-01):** todos los endpoints resuelven la sucursal con
 `Depends(get_branch_id)` de `app/api/v1/depends.py`, que lee `X-Branch` y el
-header legacy `branch-id` (`branch-id` tiene prioridad si ambos llegan). El
+header legacy `branch-id` (`X-Branch` tiene prioridad si ambos llegan). El
 controller recibe `branch_id` como parámetro; ya no usa `kardexCtx.get().branchId`
 ni el `multi_tenant_middleware`.
 
