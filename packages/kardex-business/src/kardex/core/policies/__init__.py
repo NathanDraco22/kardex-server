@@ -3,6 +3,12 @@ from .app_settings import AppSettingsPolicy, ConvertedOrderShiftPolicy
 from .cash_movements import CashMovementPolicy
 from .credit_notes import CreditNotePolicy
 from .devolutions import DevolutionPolicy
+from .inventory import (
+    PurchaseEntryFeaturePolicy,
+    PurchaseEntryLineCalculation,
+    PurchaseEntryPricingPolicy,
+    PurchaseEntryTotalsCalculation,
+)
 from .invoices import InvoiceCancellationPolicy, InvoiceRoundingPolicy
 from .receipts import (
     ReceiptApplicationPolicy,
@@ -21,6 +27,10 @@ __all__ = [
     "InvoiceCancellationPolicy",
     "InvoiceRoundingPolicy",
     "PolicyDecision",
+    "PurchaseEntryFeaturePolicy",
+    "PurchaseEntryLineCalculation",
+    "PurchaseEntryPricingPolicy",
+    "PurchaseEntryTotalsCalculation",
     "ReceiptApplicationPolicy",
     "ReceiptCancellationPolicy",
     "ReceiptPaymentDecision",
