@@ -1218,6 +1218,12 @@ def test_approval_updates_sale_profile_using_server_previous_price(
         )
     )
 
+    fetch_args = (
+        profile_col.fetch_product_sale_profile_by_branch_product_with_session
+    ).call_args.args
+    assert fetch_args[0] == "b1"
+    assert fetch_args[1] == "p1"
+
     operations = profile_col.bulk_update_product_sale_profiles.call_args.args[0]
     assert operations[0].data == {"salePrice": 12000}
     assert mark_fields["items"][0]["previousSalePrice"] == 10000
@@ -1501,6 +1507,29 @@ def test_entry_history_repository_merges_approved_purchases():
         "p1"
     )
     entry_ds.get_entry_docs_by_product_id.assert_awaited_once_with("p1")
+
+
+def test_collection_index_frees_cancelled_supplier_documents():
+    raw_collection = MagicMock()
+    raw_collection.create_indexes = AsyncMock()
+
+    collection = PurchaseEntriesCollection.__new__(PurchaseEntriesCollection)
+    collection._collection = raw_collection
+
+    asyncio.run(collection.create_index())
+
+    indexes = raw_collection.create_indexes.call_args.args[0]
+    supplier_doc_index = next(
+        index
+        for index in indexes
+        if index.document["key"].get("supplierId") == 1
+        and index.document["key"].get("supplierDocNumber") == 1
+    )
+
+    assert supplier_doc_index.document["unique"] is True
+    partial = supplier_doc_index.document["partialFilterExpression"]
+    assert partial["isDeleted"] is False
+    assert partial["status"] == {"$in": ["pending", "approved"]}
 
 
 def test_collection_queries_only_approved_and_not_deleted_purchases():

@@ -20,7 +20,7 @@ Implementar el backend del módulo "Entrada por Compra a Proveedor": settings an
 - `ruff check packages/kardex-business/src/kardex/ app/`: limpio.
 - `ty check`: limpio.
 - `python -c "import main"`: OK.
-- `pytest test/test_purchase_entries.py test/test_app_settings_policy.py test/test_policies_public_api.py`: **69 passed**.
+- `pytest test/test_purchase_entries.py test/test_app_settings_policy.py test/test_policies_public_api.py`: **70 passed**.
 
 ### Notas
 - **Sincronización `main` → `lite` pendiente** para esta entrega del backend de compras.
