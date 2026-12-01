@@ -25,6 +25,7 @@ class OrdersCollection(BaseMongoCollection):
         limit = kwargs.pop("limit", 50)
         status = kwargs.pop("status", None)
         ne_status = kwargs.pop("neStatus", None)
+        only_pending = kwargs.pop("onlyPending", False)
         cliend_id = kwargs.pop("clientId", None)
         branch_id = kwargs.pop("branchId", None)
 
@@ -43,9 +44,10 @@ class OrdersCollection(BaseMongoCollection):
 
         if status:
             query["status"] = status
-
-        if ne_status:
+        elif ne_status:
             query["status"] = {"$ne": ne_status}
+        elif only_pending:
+            query["status"] = {"$in": ["draft", "open"]}
 
         if created_by:
             query["createdBy.id"] = created_by

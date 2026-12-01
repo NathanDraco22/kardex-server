@@ -24,6 +24,7 @@ class BaseAppSetting(BaseModel):
     showInvoiceTotalInSecondaryCurrency: bool = False
     allowSecondaryCurrencyPayment: bool = False
     useAbonoReceivedAmount: bool = False
+    confirmPaymentOnOrderConversion: bool = True
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
     companyLogoUrl: str | None = None
@@ -36,6 +37,7 @@ class BaseAppSetting(BaseModel):
     useDiscounts: bool = False
     roundUpInvoiceTotals: bool = False
     useClientPreferredPrices: bool = True
+    usePriceConditions: bool = False
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
     invoiceExpirationAndBatchMode: ProductFeatureScope = "none"
     saleUniqueIdMode: ProductFeatureScope = "none"
@@ -64,6 +66,7 @@ class UpdateAppSetting(BaseModel):
     showInvoiceTotalInSecondaryCurrency: bool | None = None
     allowSecondaryCurrencyPayment: bool | None = None
     useAbonoReceivedAmount: bool | None = None
+    confirmPaymentOnOrderConversion: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None
     companyLogoUrl: str | None = None
@@ -76,6 +79,7 @@ class UpdateAppSetting(BaseModel):
     useDiscounts: bool | None = None
     roundUpInvoiceTotals: bool | None = None
     useClientPreferredPrices: bool | None = None
+    usePriceConditions: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     invoiceExpirationAndBatchMode: ProductFeatureScope | None = None
     saleUniqueIdMode: ProductFeatureScope | None = None
