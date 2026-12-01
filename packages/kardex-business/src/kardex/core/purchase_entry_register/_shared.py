@@ -41,34 +41,62 @@ def normalize_supplier_doc_number(value: str | None) -> str:
     return (value or "").strip()
 
 
+def _normalize_unit_factor(value: int | None) -> int:
+    return max(int(value or 1), 1)
+
+
 def resolve_unit_metadata(
     product: ProductInDb,
     conversion_factor: int,
-    requested_unit_name: str | None,
 ) -> PurchaseEntryUnitMetadata:
-    safe_factor = max(int(conversion_factor or 1), 1)
+    """Deriva las unidades del snapshot desde el producto, no del cliente.
+
+    - `unitName` sale del `conversionFactor` ya validado (unidad base o el
+      `extraUnit` cuyo factor coincide). El string que envíe el cliente se
+      ignora a propósito para evitar snapshots con cantidades base rotuladas
+      como una unidad superior.
+    - `priceUnitName` sale del `extraUnit` cuyo factor coincide con
+      `product.priceUnitFactor`; con factor 1 (o sin coincidencia) usa la
+      unidad base.
+    - `standardUnitName`/`standardUnitFactor` conservan el contrato actual: son
+      la unidad por defecto del producto (`defaultUnitIndex`), que puede ser
+      distinta de la unidad de precio.
+    """
+
+    safe_factor = _normalize_unit_factor(conversion_factor)
+    extra_units = [
+        (_normalize_unit_factor(unit.conversionFactor), unit.name)
+        for unit in product.extraUnits
+    ]
     allowed_factors = {1}
-    allowed_factors.update(
-        max(int(unit.conversionFactor or 1), 1) for unit in product.extraUnits
-    )
+    allowed_factors.update(factor for factor, _ in extra_units)
     if safe_factor not in allowed_factors:
         raise InvalidOperation("INVALID_CONVERSION_FACTOR")
 
-    resolved_name = product.unitName
-    if safe_factor != 1:
-        for unit in product.extraUnits:
-            if max(int(unit.conversionFactor or 1), 1) == safe_factor:
-                resolved_name = unit.name
-                break
+    def _name_for_factor(factor: int) -> str | None:
+        for extra_factor, name in extra_units:
+            if extra_factor == factor:
+                return name
+        return None
 
-    selected_name = (requested_unit_name or "").strip() or resolved_name
+    unit_name = product.unitName
+    if safe_factor != 1:
+        unit_name = _name_for_factor(safe_factor) or product.unitName
+
+    price_unit_factor = _normalize_unit_factor(product.priceUnitFactor)
+    price_unit_name = product.unitName
+    if price_unit_factor != 1:
+        price_unit_name = (
+            _name_for_factor(price_unit_factor) or product.unitName
+        )
+
     standard_name = product.default_unit_name
-    standard_factor = max(int(product.default_unit_factor or 1), 1)
+    standard_factor = _normalize_unit_factor(product.default_unit_factor)
 
     return PurchaseEntryUnitMetadata(
-        unitName=selected_name,
+        unitName=unit_name,
         baseUnitName=product.unitName,
-        priceUnitName=standard_name,
+        priceUnitName=price_unit_name,
         standardUnitName=standard_name,
         standardUnitFactor=standard_factor,
     )
@@ -96,11 +124,7 @@ def build_purchase_items(
         if product is None:
             raise InvalidOperation("PRODUCT_NOT_FOUND")
 
-        unit = resolve_unit_metadata(
-            product,
-            item.conversionFactor,
-            getattr(item, "unitName", None),
-        )
+        unit = resolve_unit_metadata(product, item.conversionFactor)
 
         line: PurchaseEntryLineCalculation = (
             PurchaseEntryPricingPolicy.calculate_line(

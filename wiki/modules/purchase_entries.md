@@ -56,6 +56,23 @@ semántica que ya usa el frontend:
   sucursal, igual que el selector multi-sucursal del frontend. Por eso la
   política permite explícitamente ese caso aunque `branches` esté vacío.
 
+## Snapshots de unidad
+
+`resolve_unit_metadata` (`core/purchase_entry_register/_shared.py`) deriva los
+snapshots desde el producto y el `conversionFactor` validado:
+
+- `unitName`: unidad base si el factor es `1`; si no, el `extraUnit` cuyo
+  `conversionFactor` coincide. El `unitName` que envíe el cliente se ignora.
+- `priceUnitName`: el `extraUnit` cuyo factor coincide con
+  `product.priceUnitFactor`; si el factor es `1` o no hay coincidencia, la
+  unidad base.
+- `standardUnitName`/`standardUnitFactor`: conservan el contrato existente y
+  siguen siendo la unidad por defecto (`defaultUnitIndex`), que puede diferir
+  de la unidad de precio.
+
+Un `conversionFactor` que no sea la base ni un `extraUnit` del producto sigue
+rechazándose con `INVALID_CONVERSION_FACTOR`.
+
 ## Aprobación: lectura en bloque de perfiles de venta
 
 `process_purchase_entry_approval` recalcula las líneas y, si la función de
@@ -87,3 +104,8 @@ controller (`403`/`404`), conserva la aislación por sucursal en repos y cubre
 la lectura en bloque de perfiles: N ítems con un solo precio editado hacen una
 sola llamada con el subconjunto editado, y una compra sin ediciones no consulta
 perfiles.
+
+`test/test_purchase_entry_unit_snapshots.py` cubre `defaultUnitIndex` distinto
+de la unidad de precio, `priceUnitFactor` `30` y `1`, factor sin `extraUnit`
+(fallback a la base), factor inválido y un `unitName` conflictivo enviado por
+el cliente.
