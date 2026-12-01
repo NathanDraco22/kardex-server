@@ -2,12 +2,32 @@ from kardex.repos.v1.common.models.sale_item import ProductType
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.repos.v1.product_sale_profiles import ProductSaleProfileInDb
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ExtraUnit(BaseModel):
     name: str = ""
     conversionFactor: int = 1
+
+
+class PriceCondition(BaseModel):
+    minQuantity: float = Field(gt=0)
+    priceLevel: int = Field(ge=1, le=4)
+
+
+def _normalize_price_conditions(
+    conditions: list[PriceCondition],
+) -> list[PriceCondition]:
+    """Ordena las condiciones por minQuantity ascendente y rechaza duplicados."""
+    sorted_conditions = sorted(conditions, key=lambda c: c.minQuantity)
+    for idx in range(len(sorted_conditions) - 1):
+        a = sorted_conditions[idx]
+        b = sorted_conditions[idx + 1]
+        if abs(a.minQuantity - b.minQuantity) <= 1e-9:
+            raise ValueError(
+                "No se permiten condiciones de precio con cantidades mínimas duplicadas"
+            )
+    return sorted_conditions
 
 
 class BaseProduct(BaseModel):
@@ -31,6 +51,14 @@ class BaseProduct(BaseModel):
     showBasicUnit: bool = True
     trackExpirationAndBatchInInvoice: bool = False
     trackUniqueIdInSale: bool = False
+    priceConditions: list[PriceCondition] = []
+
+    @field_validator("priceConditions")
+    @classmethod
+    def validate_price_conditions(
+        cls, v: list[PriceCondition]
+    ) -> list[PriceCondition]:
+        return _normalize_price_conditions(v)
 
     @property
     def tracks_inventory(self) -> bool:
@@ -88,6 +116,16 @@ class UpdateProduct(BaseModel):
     showBasicUnit: bool | None = None
     trackExpirationAndBatchInInvoice: bool | None = None
     trackUniqueIdInSale: bool | None = None
+    priceConditions: list[PriceCondition] | None = None
+
+    @field_validator("priceConditions")
+    @classmethod
+    def validate_price_conditions(
+        cls, v: list[PriceCondition] | None
+    ) -> list[PriceCondition] | None:
+        if v is None:
+            return None
+        return _normalize_price_conditions(v)
 
 
 

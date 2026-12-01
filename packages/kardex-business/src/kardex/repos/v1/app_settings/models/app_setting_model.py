@@ -36,6 +36,7 @@ class BaseAppSetting(BaseModel):
     useDiscounts: bool = False
     roundUpInvoiceTotals: bool = False
     useClientPreferredPrices: bool = True
+    usePriceConditions: bool = False
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
     invoiceExpirationAndBatchMode: ProductFeatureScope = "none"
     saleUniqueIdMode: ProductFeatureScope = "none"
@@ -76,6 +77,7 @@ class UpdateAppSetting(BaseModel):
     useDiscounts: bool | None = None
     roundUpInvoiceTotals: bool | None = None
     useClientPreferredPrices: bool | None = None
+    usePriceConditions: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     invoiceExpirationAndBatchMode: ProductFeatureScope | None = None
     saleUniqueIdMode: ProductFeatureScope | None = None

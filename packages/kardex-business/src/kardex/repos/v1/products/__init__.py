@@ -1,6 +1,7 @@
 from .data.products_datasource import ProductsDataSource
 from .models.product_model import (
     ProductType,
+    PriceCondition,
     CreateProduct,
     UpdateProduct,
     ProductInDb,
@@ -15,6 +16,7 @@ from .products_repository import ProductsRepository
 __all__ = [
     "ProductsDataSource",
     "ProductType",
+    "PriceCondition",
     "CreateProduct",
     "UpdateProduct",
     "ProductInDb",
