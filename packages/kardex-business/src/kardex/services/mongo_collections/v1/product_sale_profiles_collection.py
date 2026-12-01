@@ -100,6 +100,21 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
         )
         return result
 
+    async def fetch_product_sale_profile_by_branch_product_with_session(
+        self,
+        branch_id: str,
+        product_id: str,
+        session: Any,
+    ) -> dict[str, Any] | None:
+        collection = self._collection
+        return await collection.find_one(
+            {
+                "branchId": branch_id,
+                "productId": product_id,
+            },
+            session=session,
+        )
+
     async def update_product_sale_profile_by_id(
         self,
         branch_id: str,
