@@ -22,6 +22,9 @@ EXPECTED_MODULES = {
         "kardex.core.policies.invoices.invoice_rounding_policy"
     ),
     "PolicyDecision": "kardex.core.policies.decisions.policy_decision",
+    "PurchaseEntryBranchAccessPolicy": (
+        "kardex.core.policies.purchase_entries.branch_access_policy"
+    ),
     "PurchaseEntryFeaturePolicy": (
         "kardex.core.policies.inventory.purchase_entry_feature_policy"
     ),

@@ -10,7 +10,8 @@ class PurchaseEntryFilterParams(BaseFilterParams):
     """Filtros de listado de entradas por compra.
 
     `branchId` llega en el contrato por compatibilidad con el cliente, pero el
-    controller siempre lo sobrescribe desde `kardexCtx`.
+    controller siempre lo sobrescribe con la sucursal resuelta del header
+    `X-Branch`/`branch-id` (`Depends(get_branch_id)`).
     """
 
     branchId: str = ""

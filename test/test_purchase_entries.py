@@ -17,7 +17,6 @@ from kardex.core.policies import (
     PurchaseEntryFeaturePolicy,
     PurchaseEntryPricingPolicy,
 )
-from kardex.kardex_config import KardexContext, kardexCtx
 from kardex.repos.v1.app_settings import (
     AppSettingInDb,
     AppSettingsRepository,
@@ -1347,11 +1346,33 @@ def test_approval_reads_purchase_with_branch_filter(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def _user(
+    *,
+    branches: list[str] | None = None,
+    role_name: str = "Vendedor",
+    username: str = "juan",
+):
+    return SimpleNamespace(
+        id="u1",
+        username=username,
+        branches=["b1"] if branches is None else branches,
+        userRole=SimpleNamespace(name=role_name),
+    )
+
+
+def _branches_tool(*branch_ids: str):
+    branches = {branch_id: SimpleNamespace(id=branch_id) for branch_id in branch_ids}
+    return SimpleNamespace(
+        get_branch_by_id=lambda branch_id: branches.get(branch_id),
+    )
+
+
 def _controller(
     *,
     purchase_repo,
     manager,
     users_repo=None,
+    branches_tool=None,
 ) -> PurchaseEntriesController:
     return PurchaseEntriesController(
         purchase_entries_repo=purchase_repo,
@@ -1361,10 +1382,9 @@ def _controller(
         ),
         users_repo=users_repo
         or _mock_repo(
-            get_user_by_id=AsyncMock(
-                return_value=SimpleNamespace(username="juan")
-            ),
+            get_user_by_id=AsyncMock(return_value=_user()),
         ),
+        branches_tool=branches_tool or _branches_tool("b1", "b2"),
     )
 
 
@@ -1380,16 +1400,7 @@ def _request() -> Request:
     )
 
 
-@pytest.fixture
-def branch_context():
-    token = kardexCtx.set(KardexContext(branchId="b1"))
-    yield
-    kardexCtx.reset(token)
-
-
-def test_controller_create_forces_branch_and_actor_from_context(
-    branch_context,
-):
+def test_controller_create_uses_branch_and_actor_from_request():
     purchase = _purchase_entry()
     manager = _mock_repo(
         create_purchase_entry=AsyncMock(return_value=purchase),
@@ -1399,14 +1410,20 @@ def test_controller_create_forces_branch_and_actor_from_context(
         manager=manager,
     )
 
-    asyncio.run(controller.create_purchase_entry(_create_body(), _request()))
+    asyncio.run(
+        controller.create_purchase_entry(
+            _create_body(),
+            _request(),
+            branch_id="b1",
+        )
+    )
 
     kwargs = manager.create_purchase_entry.call_args.kwargs
     assert kwargs["branch_id"] == "b1"
     assert kwargs["created_by"] == UserInfo(id="u1", name="juan")
 
 
-def test_controller_list_overrides_branch_id_from_query(branch_context):
+def test_controller_list_overrides_branch_id_from_query():
     repo = _mock_repo(
         get_paginated_purchase_entries=AsyncMock(return_value=[]),
     )
@@ -1416,13 +1433,19 @@ def test_controller_list_overrides_branch_id_from_query(branch_context):
     )
     params = PurchaseEntryFilterParams(branchId="otra-sucursal")
 
-    asyncio.run(controller.get_paginated_purchase_entries(params))
+    asyncio.run(
+        controller.get_paginated_purchase_entries(
+            params,
+            _request(),
+            branch_id="b1",
+        )
+    )
 
     sent_params = repo.get_paginated_purchase_entries.call_args.args[0]
     assert sent_params.branchId == "b1"
 
 
-def test_controller_get_rejects_purchase_from_another_branch(branch_context):
+def test_controller_get_rejects_purchase_from_another_branch():
     repo = _mock_repo(
         get_purchase_entry_by_id=AsyncMock(return_value=None),
     )
@@ -1432,22 +1455,79 @@ def test_controller_get_rejects_purchase_from_another_branch(branch_context):
     )
 
     with pytest.raises(HTTPException) as error:
-        asyncio.run(controller.get_purchase_entry_by_id("pe1"))
+        asyncio.run(
+            controller.get_purchase_entry_by_id(
+                "pe1",
+                _request(),
+                branch_id="b1",
+            )
+        )
 
     assert error.value.status_code == 404
     repo.get_purchase_entry_by_id.assert_awaited_once_with("pe1", "b1")
 
 
-def test_controller_requires_branch_context():
+def test_controller_rejects_branch_not_assigned_to_user():
     controller = _controller(
         purchase_repo=_mock_repo(),
         manager=_mock_repo(),
     )
 
     with pytest.raises(HTTPException) as error:
-        asyncio.run(controller.get_purchase_entry_by_id("pe1"))
+        asyncio.run(
+            controller.get_purchase_entry_by_id(
+                "pe1",
+                _request(),
+                branch_id="b2",
+            )
+        )
 
-    assert error.value.status_code == 400
+    assert error.value.status_code == 403
+
+
+def test_controller_rejects_unknown_branch():
+    controller = _controller(
+        purchase_repo=_mock_repo(),
+        manager=_mock_repo(),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            controller.get_purchase_entry_by_id(
+                "pe1",
+                _request(),
+                branch_id="b404",
+            )
+        )
+
+    assert error.value.status_code == 404
+
+
+def test_controller_allows_admin_on_any_existing_branch():
+    repo = _mock_repo(
+        get_purchase_entry_by_id=AsyncMock(return_value=None),
+    )
+    controller = _controller(
+        purchase_repo=repo,
+        manager=_mock_repo(),
+        users_repo=_mock_repo(
+            get_user_by_id=AsyncMock(
+                return_value=_user(branches=[], role_name="Admin")
+            ),
+        ),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            controller.get_purchase_entry_by_id(
+                "pe1",
+                _request(),
+                branch_id="b2",
+            )
+        )
+
+    assert error.value.status_code == 404
+    repo.get_purchase_entry_by_id.assert_awaited_once_with("pe1", "b2")
 
 
 # ---------------------------------------------------------------------------

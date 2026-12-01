@@ -2,7 +2,7 @@
 
 Catálogo completo de los **51 módulos** montados en `app/api/v1/router.py`. Sirve para que un agente pase de una tarea de negocio al router, repositorio y colección correctos sin explorar el árbol a ciegas.
 
-> **Cómo usar:** usa este documento cuando ya sepas el dominio (ventas, inventario, catálogos, finanzas, configuración) y necesites los archivos exactos. El detalle profundo solo existe hoy para 4 módulos; el resto se documenta aquí a nivel de mapa.
+> **Cómo usar:** usa este documento cuando ya sepas el dominio (ventas, inventario, catálogos, finanzas, configuración) y necesites los archivos exactos. El detalle profundo solo existe hoy para 5 módulos; el resto se documenta aquí a nivel de mapa.
 >
 > Lectura previa: [`../INDEX.md`](../INDEX.md) (contexto general y estructura), [`../architecture.md`](../architecture.md) (capas y flujos) y [`../conventions.md`](../conventions.md) (reglas de código).
 
@@ -66,7 +66,7 @@ real de `services/mongo_collections/v1/`.
 | `products` | `/products` | `products` | `Products` | `product_register` / `lite/core/product_register` | ⚠ | — |
 | `inventories` | `/inventories` | `inventories` | `ProductAccounts` | `inventory` | JWT | — |
 | `entry_docs` | `/entry-docs` | `entry_docs` | `EntryDocs` | `product_ledger` | JWT | — |
-| `purchase_entries` | `/purchase-entries` | `purchase_entries` | `PurchaseEntries` | `purchase_entry_register` | JWT | — |
+| `purchase_entries` | `/purchase-entries` | `purchase_entries` | `PurchaseEntries` | `purchase_entry_register` | JWT | [purchase_entries.md](./purchase_entries.md) |
 | `entry_histories` | `/entry-histories` | `entry_histories` | `EntryDocs` (+ `PurchaseEntries`) | — | JWT | — |
 | `exit_docs` | `/exit-docs` | `exit_docs` | `ExitDocs` | `product_ledger` | JWT | — |
 | `exit_histories` | `/exit-histories` | `exit_histories` | `ExitDocs` | — | JWT | — |
