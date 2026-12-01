@@ -18,6 +18,7 @@ from kardex.services.mongo_collections.v1 import (
     DailySummariesCollection,
     ExecutiveSummariesCollection,
     ProductStatsCollection,
+    PurchaseEntriesCollection,
     TransfersCollection,
     AdjustEntriesCollection,
     AdjustExitsCollection,
@@ -96,6 +97,9 @@ async def create_indexes():
 
     collection = ProductStatsCollection.get_instance()
     await collection.create_indexes()
+
+    collection = PurchaseEntriesCollection.get_instance()
+    await collection.create_index()
 
     collection = TransfersCollection.get_instance()
     await collection.create_indexes()
