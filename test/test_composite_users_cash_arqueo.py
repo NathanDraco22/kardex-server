@@ -40,6 +40,7 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
         return_value=[
             {"userId": "u-1", "paymentType": "cash", "total": 1_000, "count": 1},
             {"userId": "u-1", "paymentType": "card", "total": 2_500, "count": 2},
+            {"userId": "u-1", "paymentType": "transfer", "total": 1_800, "count": 1},
             {"userId": "u-1", "paymentType": "credit", "total": 3_500, "count": 3},
             {"_id": {"userId": "u-2", "paymentType": "cash"}, "total": 2_000, "count": 2},
             {"_id": {"userId": "u-2", "paymentType": "card"}, "total": 500, "count": 1},
@@ -81,6 +82,8 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     assert first.cashInvoicesCount == 1
     assert first.cardInvoicesTotal == 2_500
     assert first.cardInvoicesCount == 2
+    assert first.transferInvoicesTotal == 1_800
+    assert first.transferInvoicesCount == 1
     assert first.creditInvoicesTotal == 3_500
     assert first.creditInvoicesCount == 3
     assert first.cashReceiptsTotal == 300
@@ -107,6 +110,7 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     third = result.users[2]
     assert third.cashInvoicesTotal == 0
     assert third.cardInvoicesTotal == 0
+    assert third.transferInvoicesTotal == 0
     assert third.creditInvoicesTotal == 0
     assert third.cashReceiptsTotal == 0
     assert third.cashInMovementsTotal == 0

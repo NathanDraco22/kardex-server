@@ -449,7 +449,7 @@ class InvoicesCollection(BaseMongoCollection):
                     "branchId": branch_id,
                     "createdAt": {"$gte": start_date, "$lte": end_date},
                     "createdBy.id": {"$in": user_ids},
-                    "paymentType": {"$in": ["cash", "card", "credit"]},
+                    "paymentType": {"$in": ["cash", "card", "transfer", "credit"]},
                     "status": {"$ne": "cancelled"},
                 }
             },

@@ -25,6 +25,8 @@ class UserCashArqueoSummaryResponse(BaseModel):
     cashInvoicesCount: int = 0
     cardInvoicesTotal: int = 0
     cardInvoicesCount: int = 0
+    transferInvoicesTotal: int = 0
+    transferInvoicesCount: int = 0
     creditInvoicesTotal: int = 0
     creditInvoicesCount: int = 0
     cashReceiptsTotal: int = 0

@@ -159,6 +159,9 @@ class CompositeController:
             elif payment_type == "card":
                 summary.cardInvoicesTotal += _row_total(row)
                 summary.cardInvoicesCount += _row_count(row)
+            elif payment_type == "transfer":
+                summary.transferInvoicesTotal += _row_total(row)
+                summary.transferInvoicesCount += _row_count(row)
             elif payment_type == "credit":
                 summary.creditInvoicesTotal += _row_total(row)
                 summary.creditInvoicesCount += _row_count(row)

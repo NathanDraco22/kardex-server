@@ -159,6 +159,8 @@ Arqueo consolidado de varios usuarios en una sola llamada. Devuelve **solo resú
       "cashInvoicesCount": 1,
       "cardInvoicesTotal": 2500,
       "cardInvoicesCount": 1,
+      "transferInvoicesTotal": 1800,
+      "transferInvoicesCount": 1,
       "creditInvoicesTotal": 5000,
       "creditInvoicesCount": 2,
       "cashReceiptsTotal": 3000,
@@ -199,7 +201,7 @@ Arqueo consolidado de varios usuarios en una sola llamada. Devuelve **solo resú
   - `summary: PendingCheckoutSummary`
 - **`UserCashArqueoSummaryResponse`:**
   - `userId: str`
-  - Totales y conteos en centavos: `cashInvoices*`, `cardInvoices*` (informativo), `creditInvoices*` (informativo), `cashReceipts*`, `cashInMovements*`, `cashOutMovements*`, `devolution*`, `creditNote*`.
+  - Totales y conteos en centavos: `cashInvoices*`, `cardInvoices*` (informativo), `transferInvoices*` (informativo), `creditInvoices*` (informativo), `cashReceipts*`, `cashInMovements*`, `cashOutMovements*`, `devolution*`, `creditNote*`.
 - **`UsersCashArqueoCompositeResponse`:**
   - `branchId: str`
   - `startDate: int`
