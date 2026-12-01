@@ -8,6 +8,7 @@ class OrderFilterParams(BaseModel):
     limit: int = 50
     status: OrderStatus | None = None
     neStatus: OrderStatus | None = None
+    onlyPending: bool = False
     clientId: str | None = None
     branchId: str | None = None
     startDate: int | None = None
