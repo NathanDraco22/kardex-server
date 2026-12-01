@@ -27,6 +27,11 @@ from kardex.services.mongo_collections.v1 import (
 )
 
 from kardex.core.policies import InvoiceRoundingPolicy
+from kardex.core.invoice_register.process_mixed_payment import (
+    normalize_mixed_payments,
+    process_mixed_payment,
+    validate_mixed_payment,
+)
 
 
 async def _prepare_and_execute_invoice_inventory(
@@ -235,6 +240,16 @@ async def process_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
+            mixed_decision = validate_mixed_payment(
+                payment_type=create_invoice.paymentType,
+                total=create_invoice.total,
+                parts=create_invoice.mixedPayments,
+            )
+            if create_invoice.paymentType == "mixed":
+                create_invoice.mixedPayments = normalize_mixed_payments(
+                    create_invoice.mixedPayments,
+                    mixed_decision,
+                )
 
             if create_invoice.status == "draft":
                 create_invoice.status = "open"
@@ -314,6 +329,14 @@ async def process_invoice(
                     client_tx_col=client_tx_col,
                 )
 
+            if new_invoice_in_db.paymentType == "mixed":
+                await process_mixed_payment(
+                    invoice=new_invoice_in_db,
+                    mixed_payments=create_invoice.mixedPayments,
+                    decision=mixed_decision,
+                    session=session,
+                )
+
             return new_invoice_in_db, client_account
 
 
@@ -348,6 +371,16 @@ async def process_anon_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
+            mixed_decision = validate_mixed_payment(
+                payment_type=create_invoice.paymentType,
+                total=create_invoice.total,
+                parts=create_invoice.mixedPayments,
+            )
+            if create_invoice.paymentType == "mixed":
+                create_invoice.mixedPayments = normalize_mixed_payments(
+                    create_invoice.mixedPayments,
+                    mixed_decision,
+                )
 
             # 6. GUARDAR LA FACTURA
             new_invoice_data = create_invoice.model_dump()
@@ -370,6 +403,14 @@ async def process_anon_invoice(
             )
 
             new_invoice_in_db = InvoiceInDb.model_validate(insert_result)
+
+            if new_invoice_in_db.paymentType == "mixed":
+                await process_mixed_payment(
+                    invoice=new_invoice_in_db,
+                    mixed_payments=create_invoice.mixedPayments,
+                    decision=mixed_decision,
+                    session=session,
+                )
 
             # 7. PREPARAR RETORNO (Cuentas actualizadas)
             updated_accounts = list(accounts_dict.values())

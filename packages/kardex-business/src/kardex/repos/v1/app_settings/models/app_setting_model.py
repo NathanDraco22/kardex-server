@@ -18,6 +18,7 @@ class BaseAppSetting(BaseModel):
     useHoldSales: bool = True
     useQuickProductSearch: bool = False
     autoAddProductByCodeInTerminal: bool = True
+    useCashDrawerButton: bool = False
     currency: CurrencyCode = "NIO"
     secondaryCurrency: CurrencyCode = "USD"
     exchangeRate: float = Field(default=0.0, ge=0)
@@ -60,6 +61,7 @@ class UpdateAppSetting(BaseModel):
     useHoldSales: bool | None = None
     useQuickProductSearch: bool | None = None
     autoAddProductByCodeInTerminal: bool | None = None
+    useCashDrawerButton: bool | None = None
     currency: CurrencyCode | None = None
     secondaryCurrency: CurrencyCode | None = None
     exchangeRate: float | None = Field(default=None, ge=0)

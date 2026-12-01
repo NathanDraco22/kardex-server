@@ -168,6 +168,11 @@ class ReportManager:
                 current_result.totalReceiptCash += receipt_model.totalReceipts
                 current_result.totalReceipts += receipt_model.totalReceipts
                 current_result.receiptCount += receipt_model.receiptCount
+                if receipt_model.totalMixedReceipts > 0:
+                    current_result.cashSales += receipt_model.totalMixedReceipts
+                    current_result.results[-1][1].cashSales += (
+                        receipt_model.totalMixedReceipts
+                    )
                 current_result.receiptResults.append((branch_id, receipt_model))
             else:
                 empty_receipt = BranchAppliedReceiptsAmountsSummary(

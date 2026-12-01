@@ -127,6 +127,7 @@ class CompositeController:
         (
             invoice_rows,
             receipt_rows,
+            mixed_receipt_rows,
             movement_rows,
             devolution_rows,
             credit_note_rows,
@@ -135,6 +136,9 @@ class CompositeController:
                 branch_id, unique_user_ids, start_date, end_date
             ),
             self.receipts_repo.get_cash_totals_by_users_and_date(
+                branch_id, unique_user_ids, start_date, end_date
+            ),
+            self.receipts_repo.get_mixed_card_transfer_totals_by_users_and_date(
                 branch_id, unique_user_ids, start_date, end_date
             ),
             self.shift_cash_movements_repo.get_type_totals_by_users_and_date(
@@ -172,6 +176,18 @@ class CompositeController:
                 continue
             summary.cashReceiptsTotal += _row_total(row)
             summary.cashReceiptsCount += _row_count(row)
+
+        for row in mixed_receipt_rows:
+            summary = summaries.get(_row_user_id(row) or "")
+            if summary is None:
+                continue
+            method = row.get("paymentMethod")
+            if method == "card":
+                summary.cardInvoicesTotal += _row_total(row)
+                summary.cardInvoicesCount += _row_count(row)
+            elif method == "transfer":
+                summary.transferInvoicesTotal += _row_total(row)
+                summary.transferInvoicesCount += _row_count(row)
 
         for row in movement_rows:
             summary = summaries.get(_row_user_id(row) or "")

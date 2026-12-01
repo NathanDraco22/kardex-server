@@ -10,6 +10,7 @@ from kardex.repos.v1.common.models import (
     UserInfo,
     OrderInfo,
     PaymentDetail,
+    MixedPaymentPart,
     validate_sale_item_tracking,
 )
 
@@ -30,6 +31,7 @@ class BaseInvoice(BaseModel):
     paymentType: PaymentType
     bankReference: str = ""
     paymentDetail: PaymentDetail | None = None
+    mixedPayments: list[MixedPaymentPart] = []
     discountType: DiscountType | None = None
     discountValue: int = 0
     itemDiscounts: int = 0

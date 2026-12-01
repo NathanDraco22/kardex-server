@@ -43,6 +43,7 @@ class BaseReceipt(BaseModel):
     total: int
     createdBy: UserInfo
     shiftId: str | None = None
+    isMixedPayment: bool = False
     cancelledAt: int | None = None
     cancelledBy: UserInfo | None = None
     cancellationReason: str | None = None

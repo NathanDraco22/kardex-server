@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other"]
+PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other", "mixed"]
 ProductType = Literal["item", "nonInventory", "service"]
 DiscountType = Literal["percentage", "amount"]
 

@@ -2,7 +2,7 @@ from typing import Literal
 from .base_filter_params import BaseFilterParams
 
 InvoiceStatus = Literal["draft", "open", "paid", "partiallyPaid", "cancelled"]
-PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other"]
+PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other", "mixed"]
 
 class InvoiceFilterParams(BaseFilterParams):
     clientId: str | None = None

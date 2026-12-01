@@ -15,6 +15,7 @@ from kardex.services.mongo_collections.v1 import (
     InvoicesCollection,
     ProductAccountsCollection,
     ProductTransactionsCollection,
+    ReceiptsCollection,
 )
 from kardex.tools import (
     InvalidOperation,
@@ -144,6 +145,16 @@ async def approve_cancellation_request(
                     session=session,
                     client_col=client_col,
                     client_tx_col=client_tx_col,
+                )
+
+            if invoice.paymentType == "mixed":
+                await ReceiptsCollection.get_instance().cancel_mixed_receipts_by_invoice_id(
+                    invoice_id=invoice.id,
+                    cancelled_by=reviewed_by.model_dump(),
+                    cancellation_reason=request_model.reason,
+                    cancellation_request_id=request_model.id,
+                    timestamp=now,
+                    session=session,
                 )
 
             await invoices_col.update_invoice_by_id_with_session(

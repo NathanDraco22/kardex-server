@@ -49,6 +49,11 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     receipts_repo.get_cash_totals_by_users_and_date = AsyncMock(
         return_value=[{"userId": "u-1", "total": 300, "count": 1}]
     )
+    receipts_repo.get_mixed_card_transfer_totals_by_users_and_date = AsyncMock(
+        return_value=[
+            {"userId": "u-2", "paymentMethod": "transfer", "total": 600, "count": 1}
+        ]
+    )
     movements_repo.get_type_totals_by_users_and_date = AsyncMock(
         return_value=[
             {
@@ -102,6 +107,8 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     assert second.cashInvoicesCount == 2
     assert second.cardInvoicesTotal == 500
     assert second.cardInvoicesCount == 1
+    assert second.transferInvoicesTotal == 600
+    assert second.transferInvoicesCount == 1
     assert second.creditInvoicesTotal == 0
     assert second.creditInvoicesCount == 0
     assert second.cashInMovementsTotal == 50
