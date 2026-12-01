@@ -434,6 +434,52 @@ class InvoicesCollection(BaseMongoCollection):
 
         return results
 
+    async def get_payment_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": {"$in": ["cash", "card", "credit"]},
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "paymentType": "$paymentType",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "paymentType": "$_id.paymentType",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_invoices_by_payment_type(
         self,
         **kwargs,

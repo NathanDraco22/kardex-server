@@ -1,5 +1,20 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Ventas con tarjeta y crédito informativas en Arqueo de Usuarios)
+### Objetivo
+Incluir los totales y conteos informativos de ventas con tarjeta (`card`) y ventas a crédito (`credit`) en el endpoint composite de arqueo de usuarios (`GET /api/v1/composite/users-cash-arqueo`), sin afectar los montos de efectivo.
+
+### Resumen Técnico
+- **`InvoicesCollection` / `InvoicesDataSource` / `InvoicesRepository`:** agregado `get_payment_totals_by_users_and_date` para agrupar por `(createdBy.id, paymentType)` (`cash`, `card`, `credit`) en una sola consulta usando el índice existente `(branchId, createdAt)`.
+- **`composite_models.py` / `composite_controller.py`:** agregados `cardInvoicesTotal`, `cardInvoicesCount`, `creditInvoicesTotal` y `creditInvoicesCount` a `UserCashArqueoSummaryResponse` y mapeados en `CompositeController.get_users_cash_arqueo`.
+- **`wiki/modules/composite.md`:** documentados los nuevos campos en la respuesta.
+- **Tests:** actualizado `test/test_composite_users_cash_arqueo.py` (`4 passed`).
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_composite_users_cash_arqueo.py`: `4 passed`.
+
 ## Fecha: 2026-11-30 (Cuentas en 0 para otras sucursales al importar en LITE)
 ### Objetivo
 Al importar inventario inicial (`init-inventory`) o inventario (`inventory`) en modo LITE (`KardexConfig().createFullProductProfile == True`), crear las cuentas (`ProductAccounts`) y perfiles de venta (`ProductSaleProfiles`) en `0` para todas las demás sucursales, manteniendo las existencias, costos, precios, estadísticas, kárdex y documento de ajuste únicamente en la sucursal de importación.

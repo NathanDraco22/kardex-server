@@ -36,10 +36,13 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     devolutions_repo = _repo(controller, "devolutions_repo")
     credit_notes_repo = _repo(controller, "credit_notes_repo")
 
-    invoices_repo.get_cash_totals_by_users_and_date = AsyncMock(
+    invoices_repo.get_payment_totals_by_users_and_date = AsyncMock(
         return_value=[
-            {"userId": "u-1", "total": 1_000, "count": 1},
-            {"_id": "u-2", "total": 2_000, "count": 2},
+            {"userId": "u-1", "paymentType": "cash", "total": 1_000, "count": 1},
+            {"userId": "u-1", "paymentType": "card", "total": 2_500, "count": 2},
+            {"userId": "u-1", "paymentType": "credit", "total": 3_500, "count": 3},
+            {"_id": {"userId": "u-2", "paymentType": "cash"}, "total": 2_000, "count": 2},
+            {"_id": {"userId": "u-2", "paymentType": "card"}, "total": 500, "count": 1},
         ]
     )
     receipts_repo.get_cash_totals_by_users_and_date = AsyncMock(
@@ -76,6 +79,10 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     first = result.users[0]
     assert first.cashInvoicesTotal == 1_000
     assert first.cashInvoicesCount == 1
+    assert first.cardInvoicesTotal == 2_500
+    assert first.cardInvoicesCount == 2
+    assert first.creditInvoicesTotal == 3_500
+    assert first.creditInvoicesCount == 3
     assert first.cashReceiptsTotal == 300
     assert first.cashReceiptsCount == 1
     assert first.cashInMovementsTotal == 400
@@ -90,11 +97,17 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     second = result.users[1]
     assert second.cashInvoicesTotal == 2_000
     assert second.cashInvoicesCount == 2
+    assert second.cardInvoicesTotal == 500
+    assert second.cardInvoicesCount == 1
+    assert second.creditInvoicesTotal == 0
+    assert second.creditInvoicesCount == 0
     assert second.cashInMovementsTotal == 50
     assert second.cashInMovementsCount == 1
 
     third = result.users[2]
     assert third.cashInvoicesTotal == 0
+    assert third.cardInvoicesTotal == 0
+    assert third.creditInvoicesTotal == 0
     assert third.cashReceiptsTotal == 0
     assert third.cashInMovementsTotal == 0
     assert third.cashOutMovementsTotal == 0
@@ -102,7 +115,7 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     assert third.creditNoteTotal == 0
 
     for repo_method in [
-        invoices_repo.get_cash_totals_by_users_and_date,
+        invoices_repo.get_payment_totals_by_users_and_date,
         receipts_repo.get_cash_totals_by_users_and_date,
         movements_repo.get_type_totals_by_users_and_date,
         devolutions_repo.get_confirmed_totals_by_users_and_date,

@@ -24,6 +24,7 @@ class BaseAppSetting(BaseModel):
     showInvoiceTotalInSecondaryCurrency: bool = False
     allowSecondaryCurrencyPayment: bool = False
     useAbonoReceivedAmount: bool = False
+    confirmPaymentOnOrderConversion: bool = True
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
     companyLogoUrl: str | None = None
@@ -65,6 +66,7 @@ class UpdateAppSetting(BaseModel):
     showInvoiceTotalInSecondaryCurrency: bool | None = None
     allowSecondaryCurrencyPayment: bool | None = None
     useAbonoReceivedAmount: bool | None = None
+    confirmPaymentOnOrderConversion: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None
     companyLogoUrl: str | None = None

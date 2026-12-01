@@ -44,6 +44,13 @@ def _row_type(row: dict[str, Any]) -> str | None:
     return movement_type if isinstance(movement_type, str) else None
 
 
+def _row_payment_type(row: dict[str, Any]) -> str | None:
+    payment_type = row.get("paymentType")
+    if payment_type is None and isinstance(row.get("_id"), dict):
+        payment_type = row["_id"].get("paymentType")
+    return payment_type if isinstance(payment_type, str) else None
+
+
 class CompositeController:
     def __init__(
         self,
@@ -124,7 +131,7 @@ class CompositeController:
             devolution_rows,
             credit_note_rows,
         ) = await asyncio.gather(
-            self.invoices_repo.get_cash_totals_by_users_and_date(
+            self.invoices_repo.get_payment_totals_by_users_and_date(
                 branch_id, unique_user_ids, start_date, end_date
             ),
             self.receipts_repo.get_cash_totals_by_users_and_date(
@@ -145,8 +152,16 @@ class CompositeController:
             summary = summaries.get(_row_user_id(row) or "")
             if summary is None:
                 continue
-            summary.cashInvoicesTotal += _row_total(row)
-            summary.cashInvoicesCount += _row_count(row)
+            payment_type = _row_payment_type(row)
+            if payment_type == "cash":
+                summary.cashInvoicesTotal += _row_total(row)
+                summary.cashInvoicesCount += _row_count(row)
+            elif payment_type == "card":
+                summary.cardInvoicesTotal += _row_total(row)
+                summary.cardInvoicesCount += _row_count(row)
+            elif payment_type == "credit":
+                summary.creditInvoicesTotal += _row_total(row)
+                summary.creditInvoicesCount += _row_count(row)
 
         for row in receipt_rows:
             summary = summaries.get(_row_user_id(row) or "")
