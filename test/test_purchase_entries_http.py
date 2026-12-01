@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,22 +9,31 @@ from app.api.v1.depends import get_branch_id
 from app.api.v1.purchase_entries.purchase_entries_controller import (
     PurchaseEntriesController,
 )
+from kardex.repos.v1.common.models import UserInfo
+from kardex.repos.v1.purchase_entries import PurchaseEntryInDb
 
 PURCHASE_ENTRIES_URL = "/api/v1/purchase-entries"
 
 
-def _user(
-    *,
-    branches: list[str] | None = None,
-    role_name: str = "Vendedor",
-    username: str = "juan",
-    user_id: str = "u1",
-) -> Any:
-    return SimpleNamespace(
-        id=user_id,
-        username=username,
-        branches=["b1"] if branches is None else branches,
-        userRole=SimpleNamespace(name=role_name),
+def _purchase_entry() -> PurchaseEntryInDb:
+    return PurchaseEntryInDb.model_validate(
+        {
+            "id": "pe1",
+            "docNumber": "C-0001",
+            "supplierId": "s1",
+            "docDate": 1_700_000_000_000,
+            "branchId": "b1",
+            "items": [
+                {
+                    "productId": "p1",
+                    "productName": "Producto",
+                    "quantity": 1,
+                    "cost": 1000,
+                }
+            ],
+            "createdBy": {"id": "u1", "name": "juan"},
+            "createdAt": 1_700_000_000_000,
+        }
     )
 
 
@@ -36,27 +44,20 @@ def _repo() -> Any:
     )
 
 
-def _branches_tool() -> Any:
-    branches = {
-        branch_id: SimpleNamespace(id=branch_id)
-        for branch_id in ("b1", "b2")
-    }
-    return SimpleNamespace(
-        get_branch_by_id=lambda branch_id: branches.get(branch_id),
-    )
-
-
-def _client(monkeypatch, *, user: Any, repo: Any) -> TestClient:
+def _client(
+    monkeypatch,
+    *,
+    repo: Any,
+    manager: Any | None = None,
+    user_id: str | None = "u1",
+    username: str | None = "juan",
+) -> TestClient:
     controller = PurchaseEntriesController(
         purchase_entries_repo=repo,
-        purchase_entry_manager=MagicMock(),
+        purchase_entry_manager=manager or MagicMock(),
         expiration_logs_repo=MagicMock(
             create_many_expiration_logs=AsyncMock(),
         ),
-        users_repo=MagicMock(
-            get_user_by_id=AsyncMock(return_value=user),
-        ),
-        branches_tool=_branches_tool(),
     )
     app = FastAPI()
     app.include_router(
@@ -65,8 +66,10 @@ def _client(monkeypatch, *, user: Any, repo: Any) -> TestClient:
     )
 
     def _fake_auth(req: Request) -> None:
-        req.state.auth_user_id = user.id
-        req.state.auth_username = user.username
+        if user_id is not None:
+            req.state.auth_user_id = user_id
+        if username is not None:
+            req.state.auth_username = username
 
     app.dependency_overrides[router_module.auth_middleware] = _fake_auth
     monkeypatch.setattr(
@@ -77,13 +80,9 @@ def _client(monkeypatch, *, user: Any, repo: Any) -> TestClient:
     return TestClient(app)
 
 
-def test_list_accepts_x_branch_for_assigned_branch(monkeypatch):
+def test_list_accepts_x_branch(monkeypatch):
     repo = _repo()
-    client = _client(
-        monkeypatch,
-        user=_user(branches=["b1"]),
-        repo=repo,
-    )
+    client = _client(monkeypatch, repo=repo)
 
     response = client.get(
         PURCHASE_ENTRIES_URL,
@@ -97,11 +96,7 @@ def test_list_accepts_x_branch_for_assigned_branch(monkeypatch):
 
 
 def test_list_accepts_legacy_branch_id_header(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=["b1"]),
-        repo=_repo(),
-    )
+    client = _client(monkeypatch, repo=_repo())
 
     response = client.get(
         PURCHASE_ENTRIES_URL,
@@ -112,11 +107,7 @@ def test_list_accepts_legacy_branch_id_header(monkeypatch):
 
 
 def test_list_without_branch_header_returns_400(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=["b1"]),
-        repo=_repo(),
-    )
+    client = _client(monkeypatch, repo=_repo())
 
     response = client.get(PURCHASE_ENTRIES_URL)
 
@@ -124,94 +115,66 @@ def test_list_without_branch_header_returns_400(monkeypatch):
     assert "sucursal" in response.json()["detail"].lower()
 
 
-def test_list_rejects_branch_outside_user_branches(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=["b1"]),
-        repo=_repo(),
+def test_create_uses_actor_from_jwt_not_body(monkeypatch):
+    manager = MagicMock(
+        create_purchase_entry=AsyncMock(return_value=_purchase_entry()),
     )
+    client = _client(monkeypatch, repo=_repo(), manager=manager)
 
-    response = client.get(
-        PURCHASE_ENTRIES_URL,
-        headers={"X-Branch": "b2"},
-    )
-
-    assert response.status_code == 403
-
-
-def test_list_rejects_unknown_branch(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=["b1"]),
-        repo=_repo(),
-    )
-
-    response = client.get(
-        PURCHASE_ENTRIES_URL,
-        headers={"X-Branch": "b404"},
-    )
-
-    assert response.status_code == 404
-
-
-def test_list_rejects_user_without_assigned_branches(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=[]),
-        repo=_repo(),
-    )
-
-    response = client.get(
+    response = client.post(
         PURCHASE_ENTRIES_URL,
         headers={"X-Branch": "b1"},
-    )
-
-    assert response.status_code == 403
-
-
-def test_list_allows_admin_without_explicit_branches(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=[], role_name="Admin"),
-        repo=_repo(),
-    )
-
-    response = client.get(
-        PURCHASE_ENTRIES_URL,
-        headers={"X-Branch": "b2"},
-    )
-
-    assert response.status_code == 200
-
-
-def test_list_allows_root_user_id_without_explicit_branches(monkeypatch):
-    client = _client(
-        monkeypatch,
-        user=_user(branches=[], user_id="root", username="Neptuno"),
-        repo=_repo(),
-    )
-
-    response = client.get(
-        PURCHASE_ENTRIES_URL,
-        headers={"X-Branch": "b2"},
+        json={
+            "supplierId": "s1",
+            "supplierDocNumber": "F-001",
+            "docDate": 1_700_000_000_000,
+            "items": [
+                {
+                    "productId": "p1",
+                    "quantity": 1,
+                    "cost": 1000,
+                }
+            ],
+            "createdBy": {"id": "body-user", "name": "Body"},
+        },
     )
 
     assert response.status_code == 200
+    kwargs = manager.create_purchase_entry.call_args.kwargs
+    assert kwargs["branch_id"] == "b1"
+    assert kwargs["created_by"] == UserInfo(id="u1", name="juan")
+    body = manager.create_purchase_entry.call_args.args[0]
+    assert "createdBy" not in body.model_dump()
 
 
-def test_list_rejects_non_root_user_with_username_root(monkeypatch):
+def test_create_without_auth_returns_401(monkeypatch):
+    manager = MagicMock()
     client = _client(
         monkeypatch,
-        user=_user(branches=["b1"], user_id="u1", username="root"),
         repo=_repo(),
+        manager=manager,
+        user_id=None,
+        username=None,
     )
 
-    response = client.get(
+    response = client.post(
         PURCHASE_ENTRIES_URL,
-        headers={"X-Branch": "b2"},
+        headers={"X-Branch": "b1"},
+        json={
+            "supplierId": "s1",
+            "docDate": 1_700_000_000_000,
+            "items": [
+                {
+                    "productId": "p1",
+                    "quantity": 1,
+                    "cost": 1000,
+                }
+            ],
+        },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
+    manager.create_purchase_entry.assert_not_called()
 
 
 def _dependency_calls(dependant: Any) -> set[Any]:

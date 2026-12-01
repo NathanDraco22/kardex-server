@@ -10,7 +10,6 @@ from .inventory import (
     PurchaseEntryTotalsCalculation,
 )
 from .invoices import InvoiceCancellationPolicy, InvoiceRoundingPolicy
-from .purchase_entries import PurchaseEntryBranchAccessPolicy
 from .receipts import (
     ReceiptApplicationPolicy,
     ReceiptCancellationPolicy,
@@ -28,7 +27,6 @@ __all__ = [
     "InvoiceCancellationPolicy",
     "InvoiceRoundingPolicy",
     "PolicyDecision",
-    "PurchaseEntryBranchAccessPolicy",
     "PurchaseEntryFeaturePolicy",
     "PurchaseEntryLineCalculation",
     "PurchaseEntryPricingPolicy",

@@ -1,5 +1,26 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — alineación de sucursal con Entradas)
+### Objetivo
+Simplificar la resolución de sucursal de `purchase_entries` al patrón de `entry_docs`, por decisión del usuario: `auth_middleware` + `Depends(get_branch_id)` (`X-Branch`/`branch-id`) + actor desde el JWT; la existencia de la sucursal se valida solo en el manager. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Controller:** eliminados `PurchaseEntryBranchAccessPolicy`, `BranchesTool`, `UsersRepository`, `UsersDataSource`, `UserInDbWithRole`, `_resolve_user`, `_validate_branch` y `_authorize_branch`. `_resolve_actor(req)` ahora es síncrono y arma `UserInfo` con `req.state.auth_user_id`/`auth_username`; si falta cualquiera responde `401`, sin consultar la base. `get_paginated`, `get_by_id`, `update` y `delete` ya no reciben `req`; `create`, `approve` y `cancel` lo conservan para el actor. El singleton ya no inyecta `users_repo`.
+- **Router:** se mantienen `Depends(get_branch_id)` y `branch_id` en los 7 endpoints; `Request` solo queda en `POST ""`, `POST /approve` y `POST /cancel`.
+- **Policies:** eliminado `core/policies/purchase_entries/` (`branch_access_policy.py` y `__init__.py`), su export en `core/policies/__init__.py` y su entrada en `test/test_policies_public_api.py`. `PurchaseEntryFeaturePolicy` y `PurchaseEntryPricingPolicy` siguen en `core/policies/inventory/` sin cambios.
+- **Tests:** eliminado `test/test_purchase_entry_branch_access_policy.py`. `test/test_purchase_entries_http.py` conserva `X-Branch`/`branch-id` (`200`), sin header (`400`) e introspección de las 7 rutas, agrega `createdBy` desde el JWT (ignorando un `createdBy` del body) y `401` sin auth, y ya no prueba ownership/Admin/root. `test/test_purchase_entries.py` ajusta firmas del controller y elimina los `403`/`404` por `user.branches`/Admin/root; los flujos de negocio y la validación de sucursal del manager quedan intactos. Ningún test usa `kardexCtx` ni la policy eliminada.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta el modelo simplificado (JWT + `get_branch_id`, existencia validada en el manager, sin `user.branches`).
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **628 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `refactor(server): align purchase branch resolution with entry docs`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
 ## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección A-02)
 ### Objetivo
 Corregir el hallazgo **A-02 (ALTO)**: el bypass de sucursal de `root` se resolvía por `username`, permitiendo que una cuenta no-root llamada `root` operara cualquier sucursal. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.

@@ -1,7 +1,6 @@
 from fastapi import BackgroundTasks, HTTPException, Request, status
 
 from responses.v1.list_response import ListResponse
-from kardex.core.policies import PurchaseEntryBranchAccessPolicy
 from kardex.core.purchase_entry_register import PurchaseEntryManager
 from kardex.repos.v1.common.filter_params import PurchaseEntryFilterParams
 from kardex.repos.v1.common.models import UserInfo
@@ -21,12 +20,6 @@ from kardex.repos.v1.purchase_entries import (
     PurchaseEntrySummaryInDb,
     UpdatePurchaseEntry,
 )
-from kardex.repos.v1.users import (
-    UserInDbWithRole,
-    UsersDataSource,
-    UsersRepository,
-)
-from kardex.tools import BranchesTool
 
 
 class PurchaseEntriesController:
@@ -36,73 +29,20 @@ class PurchaseEntriesController:
         purchase_entries_repo: PurchaseEntriesRepository,
         purchase_entry_manager: PurchaseEntryManager,
         expiration_logs_repo: ExpirationLogsRepository,
-        users_repo: UsersRepository,
-        branches_tool: BranchesTool | None = None,
     ) -> None:
         self.purchase_entries_repo = purchase_entries_repo
         self.purchase_entry_manager = purchase_entry_manager
         self.expiration_logs_repo = expiration_logs_repo
-        self.users_repo = users_repo
-        self.branches_tool = branches_tool or BranchesTool()
-        self.branch_access_policy = PurchaseEntryBranchAccessPolicy()
 
-    async def _resolve_user(self, req: Request) -> UserInDbWithRole:
+    def _resolve_actor(self, req: Request) -> UserInfo:
         user_id = getattr(req.state, "auth_user_id", None)
-        if not user_id:
+        username = (getattr(req.state, "auth_username", "") or "").strip()
+        if not user_id or not username:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Unauthorized",
             )
-
-        user = await self.users_repo.get_user_by_id(user_id)
-        if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Unauthorized",
-            )
-        return user
-
-    def _validate_branch(self, user: UserInDbWithRole, branch_id: str) -> None:
-        if self.branches_tool.get_branch_by_id(branch_id) is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Branch not found",
-            )
-
-        decision = self.branch_access_policy.evaluate(
-            branch_id=branch_id,
-            user_branches=user.branches,
-            role_name=user.userRole.name,
-            user_id=user.id,
-        )
-        if not decision.allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=decision.reason or "Branch not allowed",
-            )
-
-    async def _authorize_branch(
-        self,
-        req: Request,
-        branch_id: str,
-    ) -> UserInDbWithRole:
-        user = await self._resolve_user(req)
-        self._validate_branch(user, branch_id)
-        return user
-
-    async def _resolve_actor(
-        self,
-        req: Request,
-        branch_id: str,
-    ) -> UserInfo:
-        user = await self._authorize_branch(req, branch_id)
-        name = (user.username or getattr(req.state, "auth_username", "")).strip()
-        if not name:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Unauthorized",
-            )
-        return UserInfo(id=user.id, name=name)
+        return UserInfo(id=user_id, name=username)
 
     async def _require_purchase_entry(
         self,
@@ -158,7 +98,7 @@ class PurchaseEntriesController:
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        actor = await self._resolve_actor(req, branch_id)
+        actor = self._resolve_actor(req)
         return await self.purchase_entry_manager.create_purchase_entry(
             body,
             branch_id=branch_id,
@@ -168,11 +108,9 @@ class PurchaseEntriesController:
     async def get_paginated_purchase_entries(
         self,
         params: PurchaseEntryFilterParams,
-        req: Request,
         *,
         branch_id: str,
     ) -> ListResponse[PurchaseEntrySummaryInDb]:
-        await self._authorize_branch(req, branch_id)
         params.branchId = branch_id
         purchase_entries = (
             await self.purchase_entries_repo.get_paginated_purchase_entries(params)
@@ -185,22 +123,18 @@ class PurchaseEntriesController:
     async def get_purchase_entry_by_id(
         self,
         purchase_entry_id: str,
-        req: Request,
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        await self._authorize_branch(req, branch_id)
         return await self._require_purchase_entry(purchase_entry_id, branch_id)
 
     async def update_purchase_entry(
         self,
         purchase_entry_id: str,
         body: UpdatePurchaseEntry,
-        req: Request,
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        await self._authorize_branch(req, branch_id)
         await self._require_purchase_entry(purchase_entry_id, branch_id)
         return await self.purchase_entry_manager.update_purchase_entry(
             purchase_entry_id,
@@ -211,11 +145,9 @@ class PurchaseEntriesController:
     async def delete_purchase_entry(
         self,
         purchase_entry_id: str,
-        req: Request,
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        await self._authorize_branch(req, branch_id)
         await self._require_purchase_entry(purchase_entry_id, branch_id)
         return await self.purchase_entry_manager.delete_purchase_entry(
             purchase_entry_id,
@@ -231,7 +163,7 @@ class PurchaseEntriesController:
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        actor = await self._resolve_actor(req, branch_id)
+        actor = self._resolve_actor(req)
         await self._require_purchase_entry(purchase_entry_id, branch_id)
         purchase = await self.purchase_entry_manager.approve_purchase_entry(
             purchase_entry_id,
@@ -250,7 +182,7 @@ class PurchaseEntriesController:
         *,
         branch_id: str,
     ) -> PurchaseEntryInDb:
-        actor = await self._resolve_actor(req, branch_id)
+        actor = self._resolve_actor(req)
         await self._require_purchase_entry(purchase_entry_id, branch_id)
         return await self.purchase_entry_manager.cancel_purchase_entry(
             purchase_entry_id,
@@ -266,5 +198,4 @@ purchase_entries_controller = PurchaseEntriesController(
     expiration_logs_repo=ExpirationLogsRepository(
         expiration_logs_ds=ExpirationLogsDataSource(),
     ),
-    users_repo=UsersRepository(UsersDataSource()),
 )

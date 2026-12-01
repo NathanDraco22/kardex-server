@@ -37,13 +37,11 @@ async def create_purchase_entry(
 
 @purchase_entries_router.get("")
 async def get_paginated_purchase_entries(
-    req: Request,
     query_params: PurchaseEntryFilterParams = Depends(),
     branch_id: str = Depends(get_branch_id),
 ) -> ListResponse[PurchaseEntrySummaryInDb]:
     return await purchase_entries_controller.get_paginated_purchase_entries(
         query_params,
-        req,
         branch_id=branch_id,
     )
 
@@ -51,12 +49,10 @@ async def get_paginated_purchase_entries(
 @purchase_entries_router.get("/{purchase_entry_id}")
 async def get_purchase_entry_by_id(
     purchase_entry_id: str,
-    req: Request,
     branch_id: str = Depends(get_branch_id),
 ) -> PurchaseEntryInDb:
     return await purchase_entries_controller.get_purchase_entry_by_id(
         purchase_entry_id,
-        req,
         branch_id=branch_id,
     )
 
@@ -65,13 +61,11 @@ async def get_purchase_entry_by_id(
 async def update_purchase_entry(
     purchase_entry_id: str,
     body: UpdatePurchaseEntry,
-    req: Request,
     branch_id: str = Depends(get_branch_id),
 ) -> PurchaseEntryInDb:
     return await purchase_entries_controller.update_purchase_entry(
         purchase_entry_id,
         body,
-        req,
         branch_id=branch_id,
     )
 
@@ -79,12 +73,10 @@ async def update_purchase_entry(
 @purchase_entries_router.delete("/{purchase_entry_id}")
 async def delete_purchase_entry(
     purchase_entry_id: str,
-    req: Request,
     branch_id: str = Depends(get_branch_id),
 ) -> PurchaseEntryInDb:
     return await purchase_entries_controller.delete_purchase_entry(
         purchase_entry_id,
-        req,
         branch_id=branch_id,
     )
 

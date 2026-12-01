@@ -22,41 +22,35 @@
 
 **Decisión (2026-12-01):** todos los endpoints resuelven la sucursal con
 `Depends(get_branch_id)` de `app/api/v1/depends.py`, que lee `X-Branch` y el
-header legacy `branch-id`. El controller recibe `branch_id` como parámetro; ya
-no usa `kardexCtx.get().branchId` ni el `multi_tenant_middleware`.
+header legacy `branch-id` (`branch-id` tiene prioridad si ambos llegan). El
+controller recibe `branch_id` como parámetro; ya no usa `kardexCtx.get().branchId`
+ni el `multi_tenant_middleware`.
 
 Motivo: el servidor real nunca publica `kardexCtx` (solo se registra
 `CORSMiddleware`) y el middleware alternativo mapea `X-Servin` como sucursal,
 lo que no coincide con el contrato del cliente Flutter. El resultado anterior
 era `400 Branch context is required` en la primera petición del módulo.
 
-### Validación de acceso
+### Resolución del actor y validación de sucursal
 
-El controller valida, en este orden:
+El patrón es el mismo de `entry_docs` (Entradas): el guard del router es
+únicamente `auth_middleware` (JWT) y la sucursal llega por `get_branch_id`.
 
-1. Que exista un usuario autenticado (`req.state.auth_user_id`) y lo carga con
-   `users_repo.get_user_by_id`. Sin usuario: `401`.
-2. Que la sucursal exista en `BranchesTool().get_branch_by_id(branch_id)`. Si
-   no existe: `404 Branch not found`.
-3. Que el usuario pueda operar esa sucursal con
-   `PurchaseEntryBranchAccessPolicy` (`core/policies/purchase_entries/`). Si no:
-   `403`.
+1. **Actor desde el JWT:** `POST`, `approve` y `cancel` construyen el
+   `UserInfo` del actor con `req.state.auth_user_id` y
+   `req.state.auth_username`. No se consulta `users_repo` ni se usan
+   `user.branches`/`userRole`. Si falta el id o el username: `401`.
+2. **Existencia de la sucursal en el manager:** `PurchaseEntryManager` valida
+   `BranchesTool().get_branch_by_id(branch_id)` al crear, editar y aprobar. Si
+   no existe, el error de negocio `BRANCH_NOT_FOUND` se traduce a `404`.
+3. **Aislamiento por sucursal:** el controller sigue pasando `branch_id` al
+   repositorio/manager en los siete endpoints; listar y consultar solo ven
+   documentos de esa sucursal.
 
-La política se aplica igual en `POST`, `GET`, `PATCH`, `DELETE`, `approve` y
-`cancel`; no hay endpoints de compras exentos.
-
-### Semántica de `branches=[]`
-
-`branches=[]` significa **ninguna sucursal asignada**, no "todas". Es la
-semántica que ya usa el frontend:
-
-- El diálogo de creación de usuarios exige seleccionar al menos una sucursal.
-- Las pantallas de selección filtran por `user.branches.contains(branch.id)`.
-- Un usuario con rol `Admin` (o el usuario `root`, identificado por
-  `id="root"`, no por su `username`) sí puede operar cualquier sucursal, igual
-  que el selector multi-sucursal del frontend. Por eso la política permite
-  explícitamente ese caso aunque `branches` esté vacío. Una cuenta no-root con
-  username `root` no hereda ese bypass.
+No existe una política de pertenencia a sucursales para compras: la decisión
+aprobada elimina `PurchaseEntryBranchAccessPolicy` y el bypass de `Admin`/root.
+Cualquier usuario autenticado puede operar la sucursal indicada siempre que
+exista.
 
 ## Snapshots de unidad
 
@@ -108,25 +102,19 @@ configuración inválida:
 `test/test_purchase_entries_http.py` monta el router con overrides de
 autenticación y del repositorio, y cubre:
 
-- `X-Branch` válido + usuario asignado → `200`.
+- `X-Branch` válido → `200`; el controller envía ese `branchId` al repo.
 - Header legacy `branch-id` → `200`.
 - Sin header de sucursal → `400`.
-- Sucursal fuera de `user.branches` → `403`.
-- Sucursal inexistente → `404`.
-- Usuario sin sucursales → `403`; `Admin` sin lista explícita → `200`.
-- `id="root"` sin sucursales → `200`; usuario no-root con username `root` y
-  otra sucursal → `403`.
+- `createdBy` sale del JWT (`id`/`username`) y no de un `createdBy` enviado en
+  el body; sin estado de autenticación → `401`.
 - Introspección: las 7 rutas declaran `get_branch_id`.
 
-La política pura `PurchaseEntryBranchAccessPolicy` se prueba en
-`test/test_purchase_entry_branch_access_policy.py`: root por `id`, usuario
-no-root llamado `root`, `Admin`, `branches=[]` y coincidencia case-sensitive.
-
-`test/test_purchase_entries.py` prueba también la validación a nivel de
-controller (`403`/`404`), conserva la aislación por sucursal en repos y cubre
-la lectura en bloque de perfiles: N ítems con un solo precio editado hacen una
-sola llamada con el subconjunto editado, y una compra sin ediciones no consulta
-perfiles.
+`test/test_purchase_entries.py` prueba el controller sin consultar la base para
+el actor (`POST` arma `UserInfo` desde `req.state`, la lista fuerza el
+`branchId` y el detalle devuelve `404` si el repo no encuentra la compra en la
+sucursal), la lectura en bloque de perfiles y los flujos de negocio
+(`pending → approved/cancelled`, gasto/CxP, precios y snapshots). La validación
+de existencia de sucursal vive en `PurchaseEntryManager`.
 
 `test/test_purchase_entry_unit_snapshots.py` cubre `defaultUnitIndex` distinto
 de la unidad de precio, `priceUnitFactor` `30` y `1`, factor sin `extraUnit`

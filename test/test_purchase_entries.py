@@ -1459,33 +1459,10 @@ def test_approval_reads_purchase_with_branch_filter(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _user(
-    *,
-    branches: list[str] | None = None,
-    role_name: str = "Vendedor",
-    username: str = "juan",
-):
-    return SimpleNamespace(
-        id="u1",
-        username=username,
-        branches=["b1"] if branches is None else branches,
-        userRole=SimpleNamespace(name=role_name),
-    )
-
-
-def _branches_tool(*branch_ids: str):
-    branches = {branch_id: SimpleNamespace(id=branch_id) for branch_id in branch_ids}
-    return SimpleNamespace(
-        get_branch_by_id=lambda branch_id: branches.get(branch_id),
-    )
-
-
 def _controller(
     *,
     purchase_repo,
     manager,
-    users_repo=None,
-    branches_tool=None,
 ) -> PurchaseEntriesController:
     return PurchaseEntriesController(
         purchase_entries_repo=purchase_repo,
@@ -1493,21 +1470,16 @@ def _controller(
         expiration_logs_repo=_mock_repo(
             create_many_expiration_logs=AsyncMock(),
         ),
-        users_repo=users_repo
-        or _mock_repo(
-            get_user_by_id=AsyncMock(return_value=_user()),
-        ),
-        branches_tool=branches_tool or _branches_tool("b1", "b2"),
     )
 
 
-def _request() -> Request:
+def _request(*, username: str = "juan") -> Request:
     return cast(
         Request,
         SimpleNamespace(
             state=SimpleNamespace(
                 auth_user_id="u1",
-                auth_username="fallback",
+                auth_username=username,
             )
         ),
     )
@@ -1549,7 +1521,6 @@ def test_controller_list_overrides_branch_id_from_query():
     asyncio.run(
         controller.get_paginated_purchase_entries(
             params,
-            _request(),
             branch_id="b1",
         )
     )
@@ -1571,76 +1542,12 @@ def test_controller_get_rejects_purchase_from_another_branch():
         asyncio.run(
             controller.get_purchase_entry_by_id(
                 "pe1",
-                _request(),
                 branch_id="b1",
             )
         )
 
     assert error.value.status_code == 404
     repo.get_purchase_entry_by_id.assert_awaited_once_with("pe1", "b1")
-
-
-def test_controller_rejects_branch_not_assigned_to_user():
-    controller = _controller(
-        purchase_repo=_mock_repo(),
-        manager=_mock_repo(),
-    )
-
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(
-            controller.get_purchase_entry_by_id(
-                "pe1",
-                _request(),
-                branch_id="b2",
-            )
-        )
-
-    assert error.value.status_code == 403
-
-
-def test_controller_rejects_unknown_branch():
-    controller = _controller(
-        purchase_repo=_mock_repo(),
-        manager=_mock_repo(),
-    )
-
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(
-            controller.get_purchase_entry_by_id(
-                "pe1",
-                _request(),
-                branch_id="b404",
-            )
-        )
-
-    assert error.value.status_code == 404
-
-
-def test_controller_allows_admin_on_any_existing_branch():
-    repo = _mock_repo(
-        get_purchase_entry_by_id=AsyncMock(return_value=None),
-    )
-    controller = _controller(
-        purchase_repo=repo,
-        manager=_mock_repo(),
-        users_repo=_mock_repo(
-            get_user_by_id=AsyncMock(
-                return_value=_user(branches=[], role_name="Admin")
-            ),
-        ),
-    )
-
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(
-            controller.get_purchase_entry_by_id(
-                "pe1",
-                _request(),
-                branch_id="b2",
-            )
-        )
-
-    assert error.value.status_code == 404
-    repo.get_purchase_entry_by_id.assert_awaited_once_with("pe1", "b2")
 
 
 # ---------------------------------------------------------------------------
