@@ -440,6 +440,7 @@ def test_report_manager_uses_total_receipts_for_total_receipt_cash():
                     totalAppliedInvoices=1000,
                     totalAppliedDevolutions=700,
                     totalReceipts=300,
+                    totalMixedReceipts=0,
                     receiptCount=1,
                 )
             ]
