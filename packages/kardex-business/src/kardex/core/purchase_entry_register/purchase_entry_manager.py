@@ -10,6 +10,7 @@ from kardex.core.policies.inventory import (
     PurchaseEntryFeaturePolicy,
     PurchaseEntryTotalsCalculation,
 )
+from kardex.kardex_config import KardexConfig
 from kardex.repos.v1.branches import BranchInDb
 from kardex.repos.v1.common.models import UserInfo
 from kardex.repos.v1.entry_docs import (
@@ -85,6 +86,16 @@ class PurchaseEntryManager:
         )
         self.app_settings_tool = app_settings_tool or AppSettingsTool()
         self.branches_tool = branches_tool or BranchesTool()
+
+    async def _get_feature_and_tax_settings(
+        self,
+    ) -> tuple[PurchaseEntryFeaturePolicy, str, float]:
+        settings = await self.app_settings_tool.get_current_app_settings()
+        return (
+            PurchaseEntryFeaturePolicy(settings.purchaseEntries),
+            settings.taxName,
+            settings.taxRate,
+        )
 
     async def _get_feature_policy(self) -> PurchaseEntryFeaturePolicy:
         settings = await self.app_settings_tool.get_current_app_settings()
@@ -197,6 +208,8 @@ class PurchaseEntryManager:
         feature: PurchaseEntryFeaturePolicy,
         invoice_discount_percent: float,
         additional_discount_percent: float,
+        *,
+        tax_rate: float = 0.0,
     ) -> tuple[list[PurchaseEntryItem], PurchaseEntryTotalsCalculation]:
         product_ids = self._ensure_unique_products(items)
 
@@ -234,6 +247,7 @@ class PurchaseEntryManager:
             additional_basis_points=additional_bp,
             cost_invoice_basis_points=cost_invoice_bp,
             cost_additional_basis_points=cost_additional_bp,
+            tax_rate=tax_rate,
         )
 
     def _recalculate_existing_items(
@@ -242,6 +256,8 @@ class PurchaseEntryManager:
         feature: PurchaseEntryFeaturePolicy,
         invoice_discount_percent: float,
         additional_discount_percent: float,
+        *,
+        tax_rate: float = 0.0,
     ) -> tuple[list[PurchaseEntryItem], PurchaseEntryTotalsCalculation]:
         invoice_bp, additional_bp, cost_invoice_bp, cost_additional_bp = (
             self._discount_basis_points(
@@ -256,6 +272,7 @@ class PurchaseEntryManager:
             additional_basis_points=additional_bp,
             cost_invoice_basis_points=cost_invoice_bp,
             cost_additional_basis_points=cost_additional_bp,
+            tax_rate=tax_rate,
         )
 
     async def create_purchase_entry(
@@ -265,7 +282,7 @@ class PurchaseEntryManager:
         branch_id: str,
         created_by: UserInfo,
     ) -> PurchaseEntryInDb:
-        feature = await self._get_feature_policy()
+        feature, tax_name, tax_rate = await self._get_feature_and_tax_settings()
         self._validate_features(
             feature,
             invoice_discount_percent=create_purchase_entry.invoiceDiscountPercent,
@@ -290,6 +307,7 @@ class PurchaseEntryManager:
             feature,
             create_purchase_entry.invoiceDiscountPercent,
             create_purchase_entry.additionalDiscountPercent,
+            tax_rate=tax_rate,
         )
 
         async def _create() -> PurchaseEntryInDb:
@@ -319,8 +337,11 @@ class PurchaseEntryManager:
                             totals.additionalDiscountAmount
                         ),
                         itemsSubtotal=totals.itemsSubtotal,
+                        taxName=tax_name,
+                        taxRate=tax_rate,
+                        taxAmount=totals.taxAmount,
                         total=totals.total,
-                        useKardex=create_purchase_entry.useKardex,
+                        useKardex=KardexConfig().followTransaction,
                         registerAsExpense=create_purchase_entry.registerAsExpense,
                         status="pending",
                         observations=create_purchase_entry.observations,
@@ -355,7 +376,9 @@ class PurchaseEntryManager:
         if existing.status != "pending":
             raise InvalidOperation("ONLY_PENDING_PURCHASE_ENTRIES_CAN_BE_EDITED")
 
-        feature = await self._get_feature_policy()
+        feature, settings_tax_name, settings_tax_rate = (
+            await self._get_feature_and_tax_settings()
+        )
         supplier_id = update_purchase_entry.supplierId or existing.supplierId
         supplier_doc_number = normalize_supplier_doc_number(
             update_purchase_entry.supplierDocNumber
@@ -395,18 +418,24 @@ class PurchaseEntryManager:
         )
 
         if update_purchase_entry.items is not None:
+            tax_name = settings_tax_name
+            tax_rate = settings_tax_rate
             items, totals = await self._prepare_items(
                 update_purchase_entry.items,
                 feature,
                 invoice_discount_percent,
                 additional_discount_percent,
+                tax_rate=tax_rate,
             )
         else:
+            tax_name = existing.taxName
+            tax_rate = existing.taxRate
             items, totals = self._recalculate_existing_items(
                 existing.items,
                 feature,
                 invoice_discount_percent,
                 additional_discount_percent,
+                tax_rate=tax_rate,
             )
 
         update_data = {
@@ -428,12 +457,11 @@ class PurchaseEntryManager:
             "additionalDiscountPercent": additional_discount_percent,
             "additionalDiscountAmount": totals.additionalDiscountAmount,
             "itemsSubtotal": totals.itemsSubtotal,
+            "taxName": tax_name,
+            "taxRate": tax_rate,
+            "taxAmount": totals.taxAmount,
             "total": totals.total,
-            "useKardex": (
-                update_purchase_entry.useKardex
-                if update_purchase_entry.useKardex is not None
-                else existing.useKardex
-            ),
+            "useKardex": KardexConfig().followTransaction,
             "registerAsExpense": (
                 update_purchase_entry.registerAsExpense
                 if update_purchase_entry.registerAsExpense is not None
@@ -530,7 +558,9 @@ class PurchaseEntryManager:
                 "ONLY_PENDING_PURCHASE_ENTRIES_CAN_BE_APPROVED"
             )
 
-        feature = await self._get_feature_policy()
+        feature, settings_tax_name, settings_tax_rate = (
+            await self._get_feature_and_tax_settings()
+        )
         self._validate_features(
             feature,
             invoice_discount_percent=purchase.invoiceDiscountPercent,
@@ -541,11 +571,7 @@ class PurchaseEntryManager:
         branch = await self._validate_branch(branch_id)
         supplier = await self._validate_supplier(purchase.supplierId)
 
-        use_kardex = (
-            body.useKardex
-            if body.useKardex is not None
-            else purchase.useKardex
-        )
+        use_kardex = KardexConfig().followTransaction
         register_as_expense = (
             body.registerAsExpense
             if body.registerAsExpense is not None

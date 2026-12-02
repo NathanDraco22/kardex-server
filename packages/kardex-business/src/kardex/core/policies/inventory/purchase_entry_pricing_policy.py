@@ -37,6 +37,7 @@ class PurchaseEntryLineCalculation:
     grossSubtotal: int
     discountAmount: int
     netLineTotal: int
+    taxAmount: int
     finalLineTotal: int
     totalQuantity: int
     effectiveBaseUnitCost: int
@@ -48,6 +49,7 @@ class PurchaseEntryTotalsCalculation:
     itemsSubtotal: int
     invoiceDiscountAmount: int
     additionalDiscountAmount: int
+    taxAmount: int
     total: int
 
 
@@ -74,6 +76,7 @@ class PurchaseEntryPricingPolicy:
         discount_value: int = 0,
         invoice_basis_points: int = 0,
         additional_basis_points: int = 0,
+        tax_basis_points: int = 0,
     ) -> PurchaseEntryLineCalculation:
         safe_factor = max(int(price_unit_factor or 1), 1)
         safe_quantity = max(int(quantity or 0), 0)
@@ -114,7 +117,14 @@ class PurchaseEntryPricingPolicy:
             after_invoice * safe_additional_bp,
             MAX_BASIS_POINTS,
         )
-        final_line_total = max(0, after_invoice - line_additional_discount)
+        after_discounts = max(0, after_invoice - line_additional_discount)
+
+        safe_tax_bp = max(0, min(int(tax_basis_points or 0), MAX_BASIS_POINTS))
+        tax_amount = div_round_half_up(
+            after_discounts * safe_tax_bp,
+            MAX_BASIS_POINTS,
+        )
+        final_line_total = after_discounts + tax_amount
 
         total_quantity = safe_quantity + safe_bonus
 
@@ -135,6 +145,7 @@ class PurchaseEntryPricingPolicy:
             grossSubtotal=gross_subtotal,
             discountAmount=discount_amount,
             netLineTotal=net_line_total,
+            taxAmount=tax_amount,
             finalLineTotal=final_line_total,
             totalQuantity=total_quantity,
             effectiveBaseUnitCost=effective_base_unit_cost,
@@ -146,6 +157,8 @@ class PurchaseEntryPricingPolicy:
         net_line_totals: list[int],
         invoice_basis_points: int = 0,
         additional_basis_points: int = 0,
+        apply_tax_flags: list[bool] | None = None,
+        tax_basis_points: int = 0,
     ) -> PurchaseEntryTotalsCalculation:
         items_subtotal = sum(max(int(total or 0), 0) for total in net_line_totals)
 
@@ -165,11 +178,39 @@ class PurchaseEntryPricingPolicy:
             after_invoice_discount * safe_additional_bp,
             MAX_BASIS_POINTS,
         )
-        total = max(0, after_invoice_discount - additional_discount_amount)
+        after_additional_discount = max(
+            0, after_invoice_discount - additional_discount_amount
+        )
+
+        safe_tax_bp = max(0, min(int(tax_basis_points or 0), MAX_BASIS_POINTS))
+        tax_amount = 0
+        if apply_tax_flags is not None and safe_tax_bp > 0:
+            taxable_subtotal = sum(
+                max(int(total or 0), 0)
+                for total, apply_tax in zip(net_line_totals, apply_tax_flags)
+                if apply_tax
+            )
+            taxable_invoice_disc = div_round_half_up(
+                taxable_subtotal * safe_invoice_bp,
+                MAX_BASIS_POINTS,
+            )
+            taxable_after_invoice = taxable_subtotal - taxable_invoice_disc
+            taxable_additional_disc = div_round_half_up(
+                taxable_after_invoice * safe_additional_bp,
+                MAX_BASIS_POINTS,
+            )
+            taxable_net = max(0, taxable_after_invoice - taxable_additional_disc)
+            tax_amount = div_round_half_up(
+                taxable_net * safe_tax_bp,
+                MAX_BASIS_POINTS,
+            )
+
+        total = after_additional_discount + tax_amount
 
         return PurchaseEntryTotalsCalculation(
             itemsSubtotal=items_subtotal,
             invoiceDiscountAmount=invoice_discount_amount,
             additionalDiscountAmount=additional_discount_amount,
+            taxAmount=tax_amount,
             total=total,
         )

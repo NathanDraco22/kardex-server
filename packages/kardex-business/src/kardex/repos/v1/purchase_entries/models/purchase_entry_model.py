@@ -31,6 +31,8 @@ class PurchaseEntryItem(BaseModel):
     grossSubtotal: int = 0
     discountAmount: int = 0
     netLineTotal: int = 0
+    applyTax: bool = False
+    taxAmount: int = 0
     finalLineTotal: int = 0
     effectiveBaseUnitCost: int = 0
     effectivePriceUnitCost: int = 0
@@ -49,6 +51,7 @@ class CreatePurchaseEntryItem(BaseModel):
     cost: int = Field(ge=0)
     discountType: PurchaseDiscountType = "none"
     discountValue: int = Field(default=0, ge=0)
+    applyTax: bool = False
     selectedPriceLevel: int = Field(default=1, ge=1, le=4)
     updatedSalePrice: int | None = Field(default=None, ge=0)
     expirationDate: int | None = None
@@ -67,6 +70,9 @@ class BasePurchaseEntry(BaseModel):
     additionalDiscountPercent: float = Field(default=0.0, ge=0, le=100)
     additionalDiscountAmount: int = 0
     itemsSubtotal: int = 0
+    taxName: str = "IVA"
+    taxRate: float = 0.0
+    taxAmount: int = 0
     total: int = 0
     useKardex: bool = True
     registerAsExpense: bool = False
@@ -140,6 +146,9 @@ class PurchaseEntrySummaryInDb(BaseModel):
     status: PurchaseEntryStatus
     useKardex: bool
     itemsSubtotal: int
+    taxName: str = "IVA"
+    taxRate: float = 0.0
+    taxAmount: int = 0
     total: int
     registerAsExpense: bool = False
     expenseId: str | None = None

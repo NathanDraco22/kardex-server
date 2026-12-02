@@ -110,6 +110,7 @@ def build_purchase_items(
     additional_basis_points: int,
     cost_invoice_basis_points: int,
     cost_additional_basis_points: int,
+    tax_rate: float = 0.0,
 ) -> tuple[list[PurchaseEntryItem], PurchaseEntryTotalsCalculation]:
     """Recalcula líneas y totales ignorando cualquier total del cliente.
 
@@ -118,6 +119,7 @@ def build_purchase_items(
     inventario cuando `applyGlobalDiscountsToCost` está desactivado.
     """
 
+    tax_bp = to_basis_points(tax_rate)
     built: list[PurchaseEntryItem] = []
     for item in items:
         product = products_map.get(item.productId)
@@ -125,6 +127,7 @@ def build_purchase_items(
             raise InvalidOperation("PRODUCT_NOT_FOUND")
 
         unit = resolve_unit_metadata(product, item.conversionFactor)
+        apply_tax = bool(getattr(item, "applyTax", False))
 
         line: PurchaseEntryLineCalculation = (
             PurchaseEntryPricingPolicy.calculate_line(
@@ -136,6 +139,7 @@ def build_purchase_items(
                 discount_value=item.discountValue,
                 invoice_basis_points=cost_invoice_basis_points,
                 additional_basis_points=cost_additional_basis_points,
+                tax_basis_points=tax_bp if apply_tax else 0,
             )
         )
 
@@ -162,6 +166,8 @@ def build_purchase_items(
                 grossSubtotal=line.grossSubtotal,
                 discountAmount=line.discountAmount,
                 netLineTotal=line.netLineTotal,
+                applyTax=apply_tax,
+                taxAmount=line.taxAmount,
                 finalLineTotal=line.finalLineTotal,
                 effectiveBaseUnitCost=line.effectiveBaseUnitCost,
                 effectivePriceUnitCost=line.effectivePriceUnitCost,
@@ -176,6 +182,8 @@ def build_purchase_items(
         [item.netLineTotal for item in built],
         invoice_basis_points=invoice_basis_points,
         additional_basis_points=additional_basis_points,
+        apply_tax_flags=[item.applyTax for item in built],
+        tax_basis_points=tax_bp,
     )
     return built, totals
 
@@ -187,9 +195,11 @@ def recalculate_purchase_items(
     additional_basis_points: int,
     cost_invoice_basis_points: int,
     cost_additional_basis_points: int,
+    tax_rate: float = 0.0,
 ) -> tuple[list[PurchaseEntryItem], PurchaseEntryTotalsCalculation]:
     """Recalcula compras ya persistidas sin volver a consultar `Products`."""
 
+    tax_bp = to_basis_points(tax_rate)
     rebuilt: list[PurchaseEntryItem] = []
     for item in items:
         line = PurchaseEntryPricingPolicy.calculate_line(
@@ -201,6 +211,7 @@ def recalculate_purchase_items(
             discount_value=item.discountValue,
             invoice_basis_points=cost_invoice_basis_points,
             additional_basis_points=cost_additional_basis_points,
+            tax_basis_points=tax_bp if item.applyTax else 0,
         )
         rebuilt.append(
             item.model_copy(
@@ -209,6 +220,7 @@ def recalculate_purchase_items(
                     "grossSubtotal": line.grossSubtotal,
                     "discountAmount": line.discountAmount,
                     "netLineTotal": line.netLineTotal,
+                    "taxAmount": line.taxAmount,
                     "finalLineTotal": line.finalLineTotal,
                     "effectiveBaseUnitCost": line.effectiveBaseUnitCost,
                     "effectivePriceUnitCost": line.effectivePriceUnitCost,
@@ -220,6 +232,8 @@ def recalculate_purchase_items(
         [item.netLineTotal for item in rebuilt],
         invoice_basis_points=invoice_basis_points,
         additional_basis_points=additional_basis_points,
+        apply_tax_flags=[item.applyTax for item in rebuilt],
+        tax_basis_points=tax_bp,
     )
     return rebuilt, totals
 

@@ -1,5 +1,19 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Impuesto global en `AppSettings` e integración en Entradas por Compra)
+### Objetivo
+Agregar la configuración global del impuesto (`taxName`, por defecto `"IVA"`, y `taxRate`, por defecto `15.0`) en `AppSettings` y aplicarlo en el cálculo de costos efectivos y totales de **Entradas por Compra (`purchase_entries`)**.
+
+### Resumen Técnico
+- **`AppSettings` (`app_setting_model.py`):** agregados `taxName: str = Field(default="IVA", min_length=1, max_length=24)` y `taxRate: float = Field(default=15.0, ge=0, le=100)` en `BaseAppSetting` y `UpdateAppSetting`.
+- **`PurchaseEntryPricingPolicy` (`core/policies/inventory/purchase_entry_pricing_policy.py`):** extendidos `PurchaseEntryLineCalculation` y `PurchaseEntryTotalsCalculation` con `taxAmount: int`; `calculate_line` y `calculate_totals` aplican `tax_basis_points` (half-up) después de descuentos globales para sumarlo al costo efectivo de inventario (`finalLineTotal`, `effectiveBaseUnitCost`, `effectivePriceUnitCost`) y al `total` del documento.
+- **Modelos y Manager (`purchase_entry_model.py`, `_shared.py`, `purchase_entry_manager.py`, `process_purchase_entry_approval.py`):** agregados `applyTax`, `taxAmount`, `taxName` y `taxRate` con snapshot al crear/editar compras y recálculo en aprobación usando la tasa almacenada en el documento.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_purchase_entries.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest -q test/test_purchase_entries.py test/test_purchase_entry_unit_snapshots.py`: **66 passed**
+
 ## Fecha: 2026-12-01 (Módulo Ingreso por Compras — alineación de sucursal con Entradas)
 ### Objetivo
 Simplificar la resolución de sucursal de `purchase_entries` al patrón de `entry_docs`, por decisión del usuario: `auth_middleware` + `Depends(get_branch_id)` (`X-Branch`/`branch-id`) + actor desde el JWT; la existencia de la sucursal se valida solo en el manager. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.

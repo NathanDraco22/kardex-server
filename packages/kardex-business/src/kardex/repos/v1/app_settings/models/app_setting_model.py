@@ -66,6 +66,8 @@ class BaseAppSetting(BaseModel):
     useClientPreferredPrices: bool = True
     usePriceConditions: bool = False
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
+    taxName: str = Field(default="IVA", min_length=1, max_length=24)
+    taxRate: float = Field(default=15.0, ge=0, le=100)
     invoiceExpirationAndBatchMode: ProductFeatureScope = "none"
     saleUniqueIdMode: ProductFeatureScope = "none"
     saleUniqueIdLabel: str = Field(default="UID", min_length=1, max_length=32)
@@ -113,6 +115,8 @@ class UpdateAppSetting(BaseModel):
     useClientPreferredPrices: bool | None = None
     usePriceConditions: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
+    taxName: str | None = Field(default=None, min_length=1, max_length=24)
+    taxRate: float | None = Field(default=None, ge=0, le=100)
     invoiceExpirationAndBatchMode: ProductFeatureScope | None = None
     saleUniqueIdMode: ProductFeatureScope | None = None
     saleUniqueIdLabel: str | None = Field(default=None, min_length=1, max_length=32)

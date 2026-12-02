@@ -445,6 +445,65 @@ def test_zero_quantity_returns_zero_costs():
     assert line.effectivePriceUnitCost == 0
 
 
+def test_calculate_line_with_tax_updates_effective_costs():
+    # 100.00 x 2 = 200.00; 15% IVA -> taxAmount = 30.00, finalLineTotal = 230.00
+    line = PurchaseEntryPricingPolicy.calculate_line(
+        cost=10000,
+        quantity=2,
+        bonus_quantity=0,
+        price_unit_factor=1,
+        tax_basis_points=1500,
+    )
+
+    assert line.netLineTotal == 20000
+    assert line.taxAmount == 3000
+    assert line.finalLineTotal == 23000
+    assert line.effectiveBaseUnitCost == 11500
+    assert line.effectivePriceUnitCost == 11500
+
+
+def test_calculate_line_with_discount_and_tax():
+    # 100.00 x 10 = 1000.00; 10% invoice disc -> 900.00; 15% IVA -> 135.00; final = 1035.00
+    line = PurchaseEntryPricingPolicy.calculate_line(
+        cost=10000,
+        quantity=10,
+        invoice_basis_points=1000,
+        tax_basis_points=1500,
+    )
+
+    assert line.netLineTotal == 100000
+    assert line.taxAmount == 13500
+    assert line.finalLineTotal == 103500
+    assert line.effectiveBaseUnitCost == 10350
+
+
+def test_calculate_totals_with_mixed_taxable_lines():
+    # Line 1: 200.00 (taxable), Line 2: 100.00 (exempt)
+    # 10% invoice disc -> subtotal 300.00, disc 30.00, net 270.00
+    # Taxable net = 200.00 - 20.00 = 180.00 -> 15% IVA = 27.00 -> total = 297.00
+    totals = PurchaseEntryPricingPolicy.calculate_totals(
+        [20000, 10000],
+        invoice_basis_points=1000,
+        apply_tax_flags=[True, False],
+        tax_basis_points=1500,
+    )
+
+    assert totals.itemsSubtotal == 30000
+    assert totals.invoiceDiscountAmount == 3000
+    assert totals.taxAmount == 2700
+    assert totals.total == 29700
+
+
+def test_app_setting_tax_defaults():
+    from kardex.repos.v1.app_settings.models.app_setting_model import (
+        BaseAppSetting,
+    )
+
+    setting = BaseAppSetting()
+    assert setting.taxName == "IVA"
+    assert setting.taxRate == 15.0
+
+
 # ---------------------------------------------------------------------------
 # Feature policy and settings
 # ---------------------------------------------------------------------------
@@ -853,10 +912,12 @@ def test_approve_delegates_to_process_with_confirmed_flags(monkeypatch):
     )
     manager = _build_manager(monkeypatch, purchase_repo=purchase_repo)
 
+    monkeypatch.setattr(manager_mod.KardexConfig(), "followTransaction", False)
+
     result = asyncio.run(
         manager.approve_purchase_entry(
             "pe1",
-            ApprovePurchaseEntry(useKardex=False, registerAsExpense=True),
+            ApprovePurchaseEntry(useKardex=True, registerAsExpense=True),
             branch_id="b1",
             approved_by=UserInfo(id="u2", name="Supervisor"),
         )

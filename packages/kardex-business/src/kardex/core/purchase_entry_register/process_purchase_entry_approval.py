@@ -139,6 +139,7 @@ async def process_purchase_entry_approval(
                 additional_basis_points=additional_bp,
                 cost_invoice_basis_points=cost_invoice_bp,
                 cost_additional_basis_points=cost_additional_bp,
+                tax_rate=purchase.taxRate,
             )
 
             sale_price_updates: list[UpdateSaleProfileOperation] = []
