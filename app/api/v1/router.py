@@ -43,6 +43,7 @@ from .product_sale_profiles.product_sale_profiles_router import sale_prof_router
 from .product_stats.product_stats_router import product_stats_router
 from .product_transactions.product_transactions_router import prod_tx_router
 from .products.products_router import products_router
+from .purchase_entries.purchase_entries_router import purchase_entries_router
 from .receipt_cancellation_requests.receipt_cancellation_requests_router import (
     receipt_cancellation_requests_router,
 )
@@ -101,6 +102,9 @@ router_v1.include_router(product_categories_router, prefix="/product-categories"
 router_v1.include_router(product_prices_router, prefix="/product-prices")
 router_v1.include_router(product_stats_router, prefix="/product-stats")
 router_v1.include_router(products_router, prefix="/products")
+router_v1.include_router(
+    purchase_entries_router, prefix="/purchase-entries"
+)
 router_v1.include_router(
     receipt_cancellation_requests_router, prefix="/receipt-cancellation-requests"
 )

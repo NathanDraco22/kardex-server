@@ -3,6 +3,10 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from kardex.repos.v1.app_settings.models.app_setting_model import (
+    PurchaseEntrySettings,
+)
+
 if TYPE_CHECKING:
     from kardex.repos.v1.app_settings import AppSettingInDb
 
@@ -67,3 +71,15 @@ class AppSettingsPolicy:
         if self._settings is None:
             return False
         return self._settings.allowCancellationsOutsideShift
+
+    @property
+    def purchase_entries(self) -> PurchaseEntrySettings:
+        """Configuración del módulo de entradas por compra."""
+        if self._settings is None:
+            return PurchaseEntrySettings()
+        return self._settings.purchaseEntries
+
+    @property
+    def use_purchase_entries(self) -> bool:
+        """Indica si el módulo de entradas por compra está habilitado."""
+        return self.purchase_entries.enabled

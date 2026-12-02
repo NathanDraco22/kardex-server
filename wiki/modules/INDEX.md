@@ -1,8 +1,8 @@
 # Índice de Módulos del API (`wiki/modules/INDEX.md`)
 
-Catálogo completo de los **50 módulos** montados en `app/api/v1/router.py`. Sirve para que un agente pase de una tarea de negocio al router, repositorio y colección correctos sin explorar el árbol a ciegas.
+Catálogo completo de los **51 módulos** montados en `app/api/v1/router.py`. Sirve para que un agente pase de una tarea de negocio al router, repositorio y colección correctos sin explorar el árbol a ciegas.
 
-> **Cómo usar:** usa este documento cuando ya sepas el dominio (ventas, inventario, catálogos, finanzas, configuración) y necesites los archivos exactos. El detalle profundo solo existe hoy para 4 módulos; el resto se documenta aquí a nivel de mapa.
+> **Cómo usar:** usa este documento cuando ya sepas el dominio (ventas, inventario, catálogos, finanzas, configuración) y necesites los archivos exactos. El detalle profundo solo existe hoy para 5 módulos; el resto se documenta aquí a nivel de mapa.
 >
 > Lectura previa: [`../INDEX.md`](../INDEX.md) (contexto general y estructura), [`../architecture.md`](../architecture.md) (capas y flujos) y [`../conventions.md`](../conventions.md) (reglas de código).
 
@@ -59,14 +59,15 @@ real de `services/mongo_collections/v1/`.
 
 ---
 
-## 2. Inventario y Kárdex (14 módulos)
+## 2. Inventario y Kárdex (15 módulos)
 
 | Módulo | Prefix | Repo | Colección | Proceso | Guard | Doc |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `products` | `/products` | `products` | `Products` | `product_register` / `lite/core/product_register` | ⚠ | — |
 | `inventories` | `/inventories` | `inventories` | `ProductAccounts` | `inventory` | JWT | — |
 | `entry_docs` | `/entry-docs` | `entry_docs` | `EntryDocs` | `product_ledger` | JWT | — |
-| `entry_histories` | `/entry-histories` | `entry_histories` | `EntryDocs` | — | JWT | — |
+| `purchase_entries` | `/purchase-entries` | `purchase_entries` | `PurchaseEntries` | `purchase_entry_register` | JWT | [purchase_entries.md](./purchase_entries.md) |
+| `entry_histories` | `/entry-histories` | `entry_histories` | `EntryDocs` (+ `PurchaseEntries`) | — | JWT | — |
 | `exit_docs` | `/exit-docs` | `exit_docs` | `ExitDocs` | `product_ledger` | JWT | — |
 | `exit_histories` | `/exit-histories` | `exit_histories` | `ExitDocs` | — | JWT | — |
 | `adjust_entries` | `/adjust-entries` | `adjust_entries` | `AdjustEntries` | `adjust_ledger` | JWT | — |
@@ -82,6 +83,7 @@ real de `services/mongo_collections/v1/`.
 
 - `POST /entry-docs` (formal) y `POST /entry-docs/direct` (sin kárdex); ídem `exit-docs`.
 - `POST /entry-docs` genera logs de vencimiento cuando el ítem trae `expirationDate`.
+- `POST /purchase-entries` (queda en `pending`), `PATCH`/`DELETE`/`POST /cancel` solo en `pending`, `POST /purchase-entries/{id}/approve` ejecuta la transacción de inventario/gasto.
 - `GET /products/branch/{branch_id}`, `GET /products/branch/{branch_id}/search/{texto}`, `PATCH /products/{id}`.
 - `GET /inventories?branchId=...`, `POST /inventories/reset-stock`.
 - `POST /adjustment-requests`, `POST /adjustment-requests/{id}/approve`, `POST /adjustment-requests/{id}/cancel`.
@@ -96,6 +98,8 @@ real de `services/mongo_collections/v1/`.
 - `inventory_engine.py` concentra la aritmética de existencias y validaciones de negocio.
 - `adjustment_requests` usa un pipeline de pasos (`pipeline/steps/`) y al aprobar crea el documento de entrada/salida por ajuste.
 - **Ojo:** `ExpirationLog` (clase) vs. `ExpirationLogs` (registro en `onion-config.toml`); verifica el nombre antes de consultar Mongo directamente.
+- **Compras vs. entradas:** `purchase_entries` es la entrada formal de una factura de proveedor (crea `ProductTransaction` con `subtype="purchase"` al aprobar). `entry_docs` sigue existiendo para otras entradas, pero el manager de compras rechaza un `supplierDocNumber` que ya exista en `EntryDocs` para evitar doble registro. Al cancelar o eliminar una compra `pending` se libera su número de factura.
+- **Historial por producto:** `GET /entry-histories/by-product/{product_id}` combina `EntryDocs` con compras `approved` y marca `source="purchase"`; las compras `pending`/`cancelled` no aparecen.
 
 ---
 

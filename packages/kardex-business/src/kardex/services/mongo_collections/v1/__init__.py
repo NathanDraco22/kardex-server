@@ -31,6 +31,7 @@ from .product_sale_profiles_collection import ProductSaleProfilesCollection
 from .product_stats_collection import ProductStatsCollection
 from .product_transactions_collection import ProductTransactionsCollection
 from .products_collection import ProductsCollection
+from .purchase_entries_collection import PurchaseEntriesCollection
 from .receipt_cancellation_requests_collection import (
     ReceiptCancellationRequestsCollection,
 )
@@ -81,6 +82,7 @@ __all__ = [
     "ProductStatsCollection",
     "ProductTransactionsCollection",
     "ProductsCollection",
+    "PurchaseEntriesCollection",
     "ReceiptCancellationRequestsCollection",
     "ReceiptsCollection",
     "ShiftCashMovementsCollection",
