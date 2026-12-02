@@ -26,6 +26,7 @@ def test_legacy_role_and_user_default_capabilities_to_true():
     assert role.capabilities.allowInvoicing is True
     assert role.capabilities.allowCreditInvoicing is True
     assert role.capabilities.showClientCreditDetails is True
+    assert role.capabilities.allowPriceLevelChange is True
 
     legacy_user = {
         "id": "u-1",
@@ -48,6 +49,7 @@ def test_create_and_update_role_capabilities_serialization():
         allowInvoicing=False,
         allowCreditInvoicing=False,
         showClientCreditDetails=False,
+        allowPriceLevelChange=False,
     )
     create_model = CreateUserRole(
         name="Solo Pedidos",
@@ -59,6 +61,7 @@ def test_create_and_update_role_capabilities_serialization():
         "allowInvoicing": False,
         "allowCreditInvoicing": False,
         "showClientCreditDetails": False,
+        "allowPriceLevelChange": False,
     }
 
     update_model = UpdateUserRole(capabilities=caps)
@@ -67,6 +70,7 @@ def test_create_and_update_role_capabilities_serialization():
             "allowInvoicing": False,
             "allowCreditInvoicing": False,
             "showClientCreditDetails": False,
+            "allowPriceLevelChange": False,
         }
     }
 
@@ -121,6 +125,7 @@ async def test_default_cajero_role_disables_credit_invoicing(monkeypatch):
         allowInvoicing=True,
         allowCreditInvoicing=False,
         showClientCreditDetails=True,
+        allowPriceLevelChange=True,
     )
 
     collection = MagicMock()
@@ -147,4 +152,5 @@ async def test_default_cajero_role_disables_credit_invoicing(monkeypatch):
         "allowInvoicing": True,
         "allowCreditInvoicing": False,
         "showClientCreditDetails": True,
+        "allowPriceLevelChange": True,
     }

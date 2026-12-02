@@ -5,6 +5,7 @@ class RoleCapabilities(BaseModel):
     allowInvoicing: bool = True
     allowCreditInvoicing: bool = True
     showClientCreditDetails: bool = True
+    allowPriceLevelChange: bool = True
 
 
 class BaseUserRole(BaseModel):
