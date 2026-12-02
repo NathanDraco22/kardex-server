@@ -7,6 +7,9 @@ EXPECTED_MODULES = {
     "CancellationDecision": (
         "kardex.core.policies.decisions.cancellation_decision"
     ),
+    "CashMovementPolicy": (
+        "kardex.core.policies.cash_movements.cash_movement_policy"
+    ),
     "ConvertedOrderShiftPolicy": (
         "kardex.core.policies.app_settings.app_settings_policy"
     ),
@@ -19,6 +22,18 @@ EXPECTED_MODULES = {
         "kardex.core.policies.invoices.invoice_rounding_policy"
     ),
     "PolicyDecision": "kardex.core.policies.decisions.policy_decision",
+    "PurchaseEntryFeaturePolicy": (
+        "kardex.core.policies.inventory.purchase_entry_feature_policy"
+    ),
+    "PurchaseEntryLineCalculation": (
+        "kardex.core.policies.inventory.purchase_entry_pricing_policy"
+    ),
+    "PurchaseEntryPricingPolicy": (
+        "kardex.core.policies.inventory.purchase_entry_pricing_policy"
+    ),
+    "PurchaseEntryTotalsCalculation": (
+        "kardex.core.policies.inventory.purchase_entry_pricing_policy"
+    ),
     "ReceiptApplicationPolicy": (
         "kardex.core.policies.receipts.receipt_application_policy"
     ),

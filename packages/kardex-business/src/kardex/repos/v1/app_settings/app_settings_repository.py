@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools
 from .data.app_settings_datasource import AppSettingsDataSource
 from .models.app_setting_model import (
@@ -5,6 +7,40 @@ from .models.app_setting_model import (
     UpdateAppSetting,
     AppSettingInDb,
 )
+
+
+PURCHASE_ENTRIES_SETTINGS_KEY = "purchaseEntries"
+
+
+def _is_purchase_entries_path(path: str) -> bool:
+    return path == PURCHASE_ENTRIES_SETTINGS_KEY or path.startswith(
+        f"{PURCHASE_ENTRIES_SETTINGS_KEY}."
+    )
+
+
+def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Aplana diccionarios anidados a claves con punto para `$set` parcial.
+
+    Evita que actualizar `purchaseEntries.useBonus` reemplace todo el objeto
+    `purchaseEntries` y borre las banderas hermanas.
+
+    Los `None` de `purchaseEntries` y de sus banderas se omiten porque el
+    objeto y sus campos no son nullable en `AppSettingInDb`. El resto de
+    settings conserva el comportamiento actual: un `None` explícito se escribe
+    (por ejemplo `companyLogoUrl`).
+    """
+
+    flat: dict[str, Any] = {}
+    for key, value in data.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if value is None and _is_purchase_entries_path(path):
+            continue
+        if isinstance(value, dict):
+            if value:
+                flat.update(_flatten_update(value, path))
+        else:
+            flat[path] = value
+    return flat
 
 
 class AppSettingsRepository:
@@ -72,7 +108,9 @@ class AppSettingsRepository:
     async def update_app_setting_by_id(
         self, app_setting_id: str, app_setting: UpdateAppSetting
     ) -> AppSettingInDb | None:
-        update_data = app_setting.model_dump(exclude_unset=True)
+        update_data = _flatten_update(
+            app_setting.model_dump(exclude_unset=True)
+        )
         if not update_data:
             return await self.get_app_setting_by_id(app_setting_id)
 

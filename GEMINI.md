@@ -1,5 +1,117 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-01 (Impuesto global en `AppSettings` e integración en Entradas por Compra)
+### Objetivo
+Agregar la configuración global del impuesto (`taxName`, por defecto `"IVA"`, y `taxRate`, por defecto `15.0`) en `AppSettings` y aplicarlo en el cálculo de costos efectivos y totales de **Entradas por Compra (`purchase_entries`)**.
+
+### Resumen Técnico
+- **`AppSettings` (`app_setting_model.py`):** agregados `taxName: str = Field(default="IVA", min_length=1, max_length=24)` y `taxRate: float = Field(default=15.0, ge=0, le=100)` en `BaseAppSetting` y `UpdateAppSetting`.
+- **`PurchaseEntryPricingPolicy` (`core/policies/inventory/purchase_entry_pricing_policy.py`):** extendidos `PurchaseEntryLineCalculation` y `PurchaseEntryTotalsCalculation` con `taxAmount: int`; `calculate_line` y `calculate_totals` aplican `tax_basis_points` (half-up) después de descuentos globales para sumarlo al costo efectivo de inventario (`finalLineTotal`, `effectiveBaseUnitCost`, `effectivePriceUnitCost`) y al `total` del documento.
+- **Modelos y Manager (`purchase_entry_model.py`, `_shared.py`, `purchase_entry_manager.py`, `process_purchase_entry_approval.py`):** agregados `applyTax`, `taxAmount`, `taxName` y `taxRate` con snapshot al crear/editar compras y recálculo en aprobación usando la tasa almacenada en el documento.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_purchase_entries.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest -q test/test_purchase_entries.py test/test_purchase_entry_unit_snapshots.py`: **66 passed**
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — alineación de sucursal con Entradas)
+### Objetivo
+Simplificar la resolución de sucursal de `purchase_entries` al patrón de `entry_docs`, por decisión del usuario: `auth_middleware` + `Depends(get_branch_id)` (`X-Branch`/`branch-id`) + actor desde el JWT; la existencia de la sucursal se valida solo en el manager. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Controller:** eliminados `PurchaseEntryBranchAccessPolicy`, `BranchesTool`, `UsersRepository`, `UsersDataSource`, `UserInDbWithRole`, `_resolve_user`, `_validate_branch` y `_authorize_branch`. `_resolve_actor(req)` ahora es síncrono y arma `UserInfo` con `req.state.auth_user_id`/`auth_username`; si falta cualquiera responde `401`, sin consultar la base. `get_paginated`, `get_by_id`, `update` y `delete` ya no reciben `req`; `create`, `approve` y `cancel` lo conservan para el actor. El singleton ya no inyecta `users_repo`.
+- **Router:** se mantienen `Depends(get_branch_id)` y `branch_id` en los 7 endpoints; `Request` solo queda en `POST ""`, `POST /approve` y `POST /cancel`.
+- **Policies:** eliminado `core/policies/purchase_entries/` (`branch_access_policy.py` y `__init__.py`), su export en `core/policies/__init__.py` y su entrada en `test/test_policies_public_api.py`. `PurchaseEntryFeaturePolicy` y `PurchaseEntryPricingPolicy` siguen en `core/policies/inventory/` sin cambios.
+- **Tests:** eliminado `test/test_purchase_entry_branch_access_policy.py`. `test/test_purchase_entries_http.py` conserva `X-Branch`/`branch-id` (`200`), sin header (`400`) e introspección de las 7 rutas, agrega `createdBy` desde el JWT (ignorando un `createdBy` del body) y `401` sin auth, y ya no prueba ownership/Admin/root. `test/test_purchase_entries.py` ajusta firmas del controller y elimina los `403`/`404` por `user.branches`/Admin/root; los flujos de negocio y la validación de sucursal del manager quedan intactos. Ningún test usa `kardexCtx` ni la policy eliminada.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta el modelo simplificado (JWT + `get_branch_id`, existencia validada en el manager, sin `user.branches`).
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **628 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `refactor(server): align purchase branch resolution with entry docs`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección A-02)
+### Objetivo
+Corregir el hallazgo **A-02 (ALTO)**: el bypass de sucursal de `root` se resolvía por `username`, permitiendo que una cuenta no-root llamada `root` operara cualquier sucursal. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Política:** `PurchaseEntryBranchAccessPolicy.evaluate` recibe `user_id: str | None = None` en lugar de `username`; el bypass usa `(user_id or "").strip() == "root"` (exacto, case-sensitive) y se conserva el bypass de `role_name == "Admin"`. El docstring aclara que el root real se identifica por `id="root"` y usa `username="Neptuno"`.
+- **Controller:** `PurchaseEntriesController._validate_branch` pasa `user_id=user.id`; `user.username` sigue usándose solo como nombre visible del actor.
+- **Tests:** nuevo `test/test_purchase_entry_branch_access_policy.py` cubre root por ID sin sucursales, usuario no-root con username `root`, `Admin` sin lista, `Vendedor` con `branches=[]` y coincidencia case-sensitive. `test/test_purchase_entries_http.py` agrega root por ID (`200`) y usuario autenticado con username `root` e id distinto (`403`); el override de auth usa el mismo usuario que devuelve el repo.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta que el bypass de root se resuelve por `id`, no por username, y lista los nuevos casos de prueba.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ruff check` sobre los tests tocados: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **640 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `fix(server): identify root by user id in purchase branch policy`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección de revisión backend)
+### Objetivo
+Corregir los hallazgos aprobados **C-01, A-01, M-03 y M-04** del reporte de revisión del módulo, sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **C-01 (sucursal):** los 7 endpoints de `/purchase-entries` resuelven la sucursal con `Depends(get_branch_id)` (`X-Branch`/`branch-id`) y la pasan al controller. Se eliminó `_resolve_branch_id` y el uso de `kardexCtx`; no se registró `multi_tenant_middleware`. El controller valida usuario autenticado (`401`), existencia de la sucursal con `BranchesTool` (`404`) y pertenencia con `PurchaseEntryBranchAccessPolicy` (`403`). La política vive en `core/policies/purchase_entries/branch_access_policy.py`.
+- **A-01 (perfiles):** nueva lectura en bloque `ProductSaleProfilesCollection.fetch_product_sale_profiles_by_branch_products_with_session(branchId, productIds, session)` con `$in` y deduplicación. La aprobación filtra primero los ítems con `updatedSalePrice > 0`, hace una sola consulta y arma el mapa `(branchId, productId) -> perfil` usado para `previousSalePrice` y el plan de actualización.
+- **M-03 (snapshots):** `resolve_unit_metadata` deriva `unitName` del `conversionFactor` validado (base o `extraUnit` coincidente) e ignora el `unitName` del cliente; `priceUnitName` sale del `extraUnit` cuyo factor coincide con `priceUnitFactor` (factor 1 o sin coincidencia → unidad base). `standardUnitName`/`standardUnitFactor` conservan la unidad por defecto del producto.
+- **M-04 (settings):** `_flatten_update` omite los `None` de `purchaseEntries` y sus banderas. Un PATCH solo con `null` no escribe nada; un PATCH mixto escribe solo las banderas no nulas y conserva las hermanas. El resto de settings nullable mantiene el comportamiento previo.
+
+### Decisión sobre `branches=[]`
+`branches=[]` significa **ninguna sucursal asignada**, no "todas": el frontend exige al menos una al crear usuarios y filtra por `user.branches.contains(...)`. Los roles `Admin` y el usuario `root` pueden operar cualquier sucursal existente, igual que el selector multi-sucursal del frontend. La semántica quedó documentada en `wiki/modules/purchase_entries.md`.
+
+### Tests
+- Nuevo `test/test_purchase_entries_http.py`: `X-Branch` válido, `branch-id` legacy, sin header (`400`), sucursal ajena (`403`), inexistente (`404`), usuario sin sucursales (`403`), admin sin lista (`200`) e introspección de las 7 rutas con `get_branch_id`.
+- `test/test_purchase_entries.py`: validación de controller (`403`/`404`), lectura en bloque de perfiles solo para ítems editados, cero lecturas sin ediciones y `$in` deduplicado en la colección.
+- Nuevo `test/test_purchase_entry_unit_snapshots.py`: `defaultUnitIndex != priceUnitIndex`, `priceUnitFactor` `30`/`1`, factor sin `extraUnit` y `unitName` conflictivo del cliente.
+- Nuevo `test/test_app_settings_purchase_entries_null.py`: `purchaseEntries`/banderas `null`, banderas hermanas, `AppSettingInDb` válido y `None` en otros settings.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: `IMPORT_OK`
+- `pytest test/ -q`: **633 passed**
+
+### Notas
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+- Wiki del módulo: `wiki/modules/purchase_entries.md` (enlazada desde `wiki/modules/INDEX.md`).
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — Fase 1 backend)
+### Objetivo
+Implementar el backend del módulo "Entrada por Compra a Proveedor": settings anidados, políticas puras de precio/features, colección `PurchaseEntries`, flujo `pending → approved/cancelled` con aprobación transaccional, gasto/CxP opcional e integración con historial por producto.
+
+### Resumen Técnico
+- **Settings:** `PurchaseEntrySettings`/`UpdatePurchaseEntrySettings` dentro de `AppSettingInDb`; `AppSettingsRepository` aplana actualizaciones anidadas a claves con punto (`purchaseEntries.useBonus`) para no borrar banderas hermanas. `AppSettingsPolicy` expone `purchaseEntries`/`usePurchaseEntries`.
+- **Policies:** `core/policies/inventory/purchase_entry_pricing_policy.py` (half-up, `effectiveBaseUnitCost` y `effectivePriceUnitCost` independientes, `calculate_totals` sobre `netLineTotal`) y `purchase_entry_feature_policy.py` (enforcement de módulo/bonificación/descuentos/precio de venta). Exportadas en `core/policies/__init__.py`.
+- **Datos:** `PurchaseEntry`, `PurchaseEntryItem` embebido, DTOs, `PurchaseEntryFilterParams`, `PurchaseEntriesCollection` con índices (incluye único parcial de `supplierDocNumber`), datasource perezoso y repository.
+- **Proceso:** `core/purchase_entry_register/` con manager, `_shared.py` y `process_purchase_entry_approval.py`. Crear deja la compra en `pending` sin tocar stock/gastos; aprobar confirma `useKardex`/`registerAsExpense` dentro de una transacción y usa actualización condicional `status == "pending"` (`modified_count == 1`) para impedir doble aprobación. Retry de `OperationFailure` 112 y traducción de 11000 a duplicado.
+- **Inventario:** Kárdex usa `InventoryBatchTransformer`/`InventoryEngine` con `subtype="purchase"`; modo Directo usa `bulk_add_product_accounts_direct` (sobrescribe `averageCost`/`lastCost`, no genera `ProductTransaction`; limitación documentada).
+- **Gasto/CxP:** se crea dentro de la misma transacción con `docNumber=""` para que `ExpensesRepository` genere el número; contado crea pago y estado `paid`; crédito usa `status="open"` y vencimiento por `supplier.creditDays`.
+- **API:** `POST/GET/GET id/PATCH/DELETE/POST approve/POST cancel` en `/purchase-entries`, con `auth_middleware`, `branchId` desde `kardexCtx`, `createdBy`/`approvedBy`/`cancelledBy` desde JWT y rechazo de lecturas de otra sucursal.
+- **Historial:** `EntryHistoryInDb.source` (`entry`/`purchase`) y `GET /entry-histories/by-product/{product_id}` combina `EntryDocs` con compras `approved` (`isDeleted=False`), mapeando `cost` como `effectivePriceUnitCost`.
+- **Coexistencia con `EntryDocs`:** el manager rechaza un `supplierDocNumber` ya registrado en `EntryDocs` para evitar doble entrada; cancelar/eliminar una compra `pending` libera el número por el índice parcial.
+- **Tests:** nuevo `test/test_purchase_entries.py` con vectores de precio, feature policy, settings parciales, contador, ciclo de vida, duplicados, aislamiento por sucursal, gasto contado/crédito, perfiles de venta, concurrencia, modo Directo y mapper de historial.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: limpio.
+- `ty check`: limpio.
+- `python -c "import main"`: OK.
+- `pytest test/test_purchase_entries.py test/test_app_settings_policy.py test/test_policies_public_api.py`: **70 passed**.
+
+### Notas
+- **Sincronización `main` → `lite` pendiente** para esta entrega del backend de compras.
+- Sin merge ni push; cambios locales en la rama `feat/purchase-entries` del worktree.
+- `onion crud-mongo` generó el scaffold; se movió la capa de dominio a `packages/kardex-business` y se eliminaron los residuos `app/repos`, `app/services/mongo_collections`, `mongo_service.py` y `base_mongo_collection.py`.
+
 ## Fecha: 2026-12-01 (Ventas con tarjeta y crédito informativas en Arqueo de Usuarios)
 ### Objetivo
 Incluir los totales y conteos informativos de ventas con tarjeta (`card`) y ventas a crédito (`credit`) en el endpoint composite de arqueo de usuarios (`GET /api/v1/composite/users-cash-arqueo`), sin afectar los montos de efectivo.

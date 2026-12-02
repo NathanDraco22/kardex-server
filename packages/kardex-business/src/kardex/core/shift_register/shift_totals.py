@@ -129,6 +129,10 @@ def payment_breakdown_from_aggregation(
 
     for row in rows:
         key = str(row.get("_id") or "")
+        # Las facturas con pago combinado ("mixed") distribuyen sus cobros
+        # mediante recibos individuales; omitirlas aqui evita doble conteo.
+        if key == "mixed":
+            continue
         amount = _as_int(row.get("total"))
         count += _as_int(row.get("count"))
 

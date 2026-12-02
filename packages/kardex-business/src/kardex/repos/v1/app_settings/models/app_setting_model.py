@@ -6,6 +6,31 @@ CurrencyCode = Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]
 ProductFeatureScope = Literal["none", "all", "some"]
 
 
+class PurchaseEntrySettings(BaseModel):
+    """Banderas del módulo "Entrada por Compra a Proveedor".
+
+    Los defaults son conservadores: el módulo inicia apagado, la bonificación y
+    los descuentos globales quedan opt-in y la actualización de precio de venta
+    sí se permite cuando el módulo se habilita.
+    """
+
+    enabled: bool = False
+    useBonus: bool = False
+    useInvoiceDiscount: bool = False
+    useAdditionalDiscount: bool = False
+    useSalePriceUpdate: bool = True
+    applyGlobalDiscountsToCost: bool = True
+
+
+class UpdatePurchaseEntrySettings(BaseModel):
+    enabled: bool | None = None
+    useBonus: bool | None = None
+    useInvoiceDiscount: bool | None = None
+    useAdditionalDiscount: bool | None = None
+    useSalePriceUpdate: bool | None = None
+    applyGlobalDiscountsToCost: bool | None = None
+
+
 class BaseAppSetting(BaseModel):
     useDefaultProfitMargin: bool = False
     defaultProfitMargin: float = 20.0
@@ -18,12 +43,14 @@ class BaseAppSetting(BaseModel):
     useHoldSales: bool = True
     useQuickProductSearch: bool = False
     autoAddProductByCodeInTerminal: bool = True
+    useCashDrawerButton: bool = False
     currency: CurrencyCode = "NIO"
     secondaryCurrency: CurrencyCode = "USD"
     exchangeRate: float = Field(default=0.0, ge=0)
     showInvoiceTotalInSecondaryCurrency: bool = False
     allowSecondaryCurrencyPayment: bool = False
     useAbonoReceivedAmount: bool = False
+    useMixedPayments: bool = False
     confirmPaymentOnOrderConversion: bool = True
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
@@ -39,9 +66,14 @@ class BaseAppSetting(BaseModel):
     useClientPreferredPrices: bool = True
     usePriceConditions: bool = False
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
+    taxName: str = Field(default="IVA", min_length=1, max_length=24)
+    taxRate: float = Field(default=15.0, ge=0, le=100)
     invoiceExpirationAndBatchMode: ProductFeatureScope = "none"
     saleUniqueIdMode: ProductFeatureScope = "none"
     saleUniqueIdLabel: str = Field(default="UID", min_length=1, max_length=32)
+    purchaseEntries: PurchaseEntrySettings = Field(
+        default_factory=PurchaseEntrySettings
+    )
 
 
 class CreateAppSetting(BaseAppSetting):
@@ -60,12 +92,14 @@ class UpdateAppSetting(BaseModel):
     useHoldSales: bool | None = None
     useQuickProductSearch: bool | None = None
     autoAddProductByCodeInTerminal: bool | None = None
+    useCashDrawerButton: bool | None = None
     currency: CurrencyCode | None = None
     secondaryCurrency: CurrencyCode | None = None
     exchangeRate: float | None = Field(default=None, ge=0)
     showInvoiceTotalInSecondaryCurrency: bool | None = None
     allowSecondaryCurrencyPayment: bool | None = None
     useAbonoReceivedAmount: bool | None = None
+    useMixedPayments: bool | None = None
     confirmPaymentOnOrderConversion: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None
@@ -81,9 +115,12 @@ class UpdateAppSetting(BaseModel):
     useClientPreferredPrices: bool | None = None
     usePriceConditions: bool | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
+    taxName: str | None = Field(default=None, min_length=1, max_length=24)
+    taxRate: float | None = Field(default=None, ge=0, le=100)
     invoiceExpirationAndBatchMode: ProductFeatureScope | None = None
     saleUniqueIdMode: ProductFeatureScope | None = None
     saleUniqueIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
+    purchaseEntries: UpdatePurchaseEntrySettings | None = None
 
 
 class AppSettingInDb(BaseAppSetting):

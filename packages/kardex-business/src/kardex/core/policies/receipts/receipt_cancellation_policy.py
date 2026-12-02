@@ -29,6 +29,14 @@ class ReceiptCancellationPolicy:
                 allowed=False,
                 reason="El recibo ya se encuentra anulado.",
             )
+        if receipt.isMixedPayment:
+            return CancellationDecision(
+                allowed=False,
+                reason=(
+                    "Los recibos generados por un pago combinado se anulan "
+                    "anulando la factura original."
+                ),
+            )
         if receipt.appliedDevolutions or receipt.appliedCreditNotes:
             return CancellationDecision(
                 allowed=False,

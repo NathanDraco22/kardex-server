@@ -136,6 +136,54 @@ class ReceiptsCollection(BaseMongoCollection):
 
         return results
 
+    async def get_mixed_card_transfer_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        """Agrupa recibos de pagos combinados por tarjeta o transferencia por usuario."""
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "isMixedPayment": True,
+                    "paymentMethod": {"$in": ["card", "transfer"]},
+                    "isDeleted": {"$ne": True},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "paymentMethod": "$paymentMethod",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "paymentMethod": "$_id.paymentMethod",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_receipts_by_payment_method(
         self, **kwargs
     ) -> list[dict[str, Any]]:
@@ -172,6 +220,24 @@ class ReceiptsCollection(BaseMongoCollection):
                         "_id": "$paymentMethod",
                         "total": {"$sum": "$total"},
                         "count": {"$sum": 1},
+                        "mixedTotal": {
+                            "$sum": {
+                                "$cond": [
+                                    {"$eq": ["$isMixedPayment", True]},
+                                    "$total",
+                                    0,
+                                ]
+                            }
+                        },
+                        "mixedCount": {
+                            "$sum": {
+                                "$cond": [
+                                    {"$eq": ["$isMixedPayment", True]},
+                                    1,
+                                    0,
+                                ]
+                            }
+                        },
                     }
                 },
                 {
@@ -180,6 +246,8 @@ class ReceiptsCollection(BaseMongoCollection):
                         "paymentMethod": "$_id",
                         "total": 1,
                         "count": 1,
+                        "mixedTotal": 1,
+                        "mixedCount": 1,
                     }
                 },
             ]
@@ -221,10 +289,51 @@ class ReceiptsCollection(BaseMongoCollection):
             {
                 "$group": {
                     "_id": "$branchId",
-                    "totalAppliedInvoices": {"$sum": "$docTotalInvoices"},
-                    "totalAppliedDevolutions": {"$sum": "$docTotalDevolutions"},
-                    "totalReceipts": {"$sum": "$total"},
-                    "receiptCount": {"$sum": 1},
+                    "totalAppliedInvoices": {
+                        "$sum": {
+                            "$cond": [
+                                {"$ne": ["$isMixedPayment", True]},
+                                "$docTotalInvoices",
+                                0,
+                            ]
+                        }
+                    },
+                    "totalAppliedDevolutions": {
+                        "$sum": {
+                            "$cond": [
+                                {"$ne": ["$isMixedPayment", True]},
+                                "$docTotalDevolutions",
+                                0,
+                            ]
+                        }
+                    },
+                    "totalReceipts": {
+                        "$sum": {
+                            "$cond": [
+                                {"$ne": ["$isMixedPayment", True]},
+                                "$total",
+                                0,
+                            ]
+                        }
+                    },
+                    "totalMixedReceipts": {
+                        "$sum": {
+                            "$cond": [
+                                {"$eq": ["$isMixedPayment", True]},
+                                "$total",
+                                0,
+                            ]
+                        }
+                    },
+                    "receiptCount": {
+                        "$sum": {
+                            "$cond": [
+                                {"$ne": ["$isMixedPayment", True]},
+                                1,
+                                0,
+                            ]
+                        }
+                    },
                 }
             },
             {
@@ -234,6 +343,7 @@ class ReceiptsCollection(BaseMongoCollection):
                     "totalAppliedInvoices": 1,
                     "totalAppliedDevolutions": 1,
                     "totalReceipts": 1,
+                    "totalMixedReceipts": 1,
                     "receiptCount": 1,
                 }
             },
@@ -294,6 +404,37 @@ class ReceiptsCollection(BaseMongoCollection):
             session=session,
         )
         return result
+
+    async def cancel_mixed_receipts_by_invoice_id(
+        self,
+        *,
+        invoice_id: str,
+        cancelled_by: dict[str, Any],
+        cancellation_reason: str,
+        cancellation_request_id: str,
+        timestamp: int,
+        session: Any,
+    ) -> int:
+        collection = self._collection
+        result = await collection.update_many(
+            {
+                "appliedInvoices.invoiceId": invoice_id,
+                "isMixedPayment": True,
+                "isDeleted": {"$ne": True},
+            },
+            {
+                "$set": {
+                    "isDeleted": True,
+                    "cancelledAt": timestamp,
+                    "cancelledBy": cancelled_by,
+                    "cancellationReason": cancellation_reason,
+                    "cancellationRequestId": cancellation_request_id,
+                    "updatedAt": timestamp,
+                }
+            },
+            session=session,
+        )
+        return int(result.modified_count)
 
     async def create_receipt_with_session(
         self,

@@ -7,3 +7,4 @@ class BranchAppliedReceiptsAmountsSummary(BaseModel):
     totalAppliedDevolutions: int
     totalReceipts: int
     receiptCount: int
+    totalMixedReceipts: int = 0

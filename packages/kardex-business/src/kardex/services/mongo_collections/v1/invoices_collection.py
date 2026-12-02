@@ -579,10 +579,15 @@ class InvoicesCollection(BaseMongoCollection):
                             "$cond": [{"$eq": ["$paymentType", "credit"]}, "$total", 0]
                         }
                     },
-                    # Contado: Suma todo lo que NO sea "credit"
+                    # Contado: Suma todo lo que NO sea "credit" ni "mixed"
+                    # (las facturas "mixed" se suman desde sus recibos isMixedPayment)
                     "cashSales": {
                         "$sum": {
-                            "$cond": [{"$ne": ["$paymentType", "credit"]}, "$total", 0]
+                            "$cond": [
+                                {"$not": [{"$in": ["$paymentType", ["credit", "mixed"]]}]},
+                                "$total",
+                                0,
+                            ]
                         }
                     },
                     "totalInvoices": {"$sum": 1},
