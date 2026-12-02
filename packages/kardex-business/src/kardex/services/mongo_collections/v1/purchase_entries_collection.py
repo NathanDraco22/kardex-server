@@ -105,8 +105,6 @@ class PurchaseEntriesCollection(BaseMongoCollection):
             {"$sort": {"docDate": -1, "createdAt": -1}},
             {"$skip": offset},
             {"$limit": limit},
-            {"$addFields": {"itemsCount": {"$size": "$items"}}},
-            {"$project": {"items": 0}},
         ]
 
         cursor = await collection.aggregate(pipeline)

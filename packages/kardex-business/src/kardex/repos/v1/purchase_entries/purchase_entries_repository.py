@@ -3,10 +3,7 @@ from typing import Any
 from kardex.repos.v1.common.filter_params import PurchaseEntryFilterParams
 
 from .data.purchase_entries_datasource import PurchaseEntriesDataSource
-from .models.purchase_entry_model import (
-    PurchaseEntryInDb,
-    PurchaseEntrySummaryInDb,
-)
+from .models.purchase_entry_model import PurchaseEntryInDb
 
 
 class PurchaseEntriesRepository:
@@ -27,7 +24,7 @@ class PurchaseEntriesRepository:
 
     async def get_paginated_purchase_entries(
         self, params: PurchaseEntryFilterParams
-    ) -> list[PurchaseEntrySummaryInDb]:
+    ) -> list[PurchaseEntryInDb]:
         results = await self.purchase_entries_ds.get_paginated_purchase_entries(
             branch_id=params.branchId,
             supplier_id=params.supplierId,
@@ -41,7 +38,7 @@ class PurchaseEntriesRepository:
             limit=params.limit,
         )
         return [
-            PurchaseEntrySummaryInDb.model_validate(result) for result in results
+            PurchaseEntryInDb.model_validate(result) for result in results
         ]
 
     async def get_purchase_entry_by_id(

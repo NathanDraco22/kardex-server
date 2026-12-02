@@ -8,7 +8,6 @@ from kardex.repos.v1.purchase_entries import (
     CancelPurchaseEntry,
     CreatePurchaseEntry,
     PurchaseEntryInDb,
-    PurchaseEntrySummaryInDb,
     UpdatePurchaseEntry,
 )
 
@@ -39,7 +38,7 @@ async def create_purchase_entry(
 async def get_paginated_purchase_entries(
     query_params: PurchaseEntryFilterParams = Depends(),
     branch_id: str = Depends(get_branch_id),
-) -> ListResponse[PurchaseEntrySummaryInDb]:
+) -> ListResponse[PurchaseEntryInDb]:
     return await purchase_entries_controller.get_paginated_purchase_entries(
         query_params,
         branch_id=branch_id,

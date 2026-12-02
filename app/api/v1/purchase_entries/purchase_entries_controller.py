@@ -17,7 +17,6 @@ from kardex.repos.v1.purchase_entries import (
     PurchaseEntriesDataSource,
     PurchaseEntriesRepository,
     PurchaseEntryInDb,
-    PurchaseEntrySummaryInDb,
     UpdatePurchaseEntry,
 )
 
@@ -110,7 +109,7 @@ class PurchaseEntriesController:
         params: PurchaseEntryFilterParams,
         *,
         branch_id: str,
-    ) -> ListResponse[PurchaseEntrySummaryInDb]:
+    ) -> ListResponse[PurchaseEntryInDb]:
         params.branchId = branch_id
         purchase_entries = (
             await self.purchase_entries_repo.get_paginated_purchase_entries(params)
