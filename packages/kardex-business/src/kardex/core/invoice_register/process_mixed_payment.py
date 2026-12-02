@@ -12,6 +12,16 @@ from kardex.repos.v1.invoices import InvoiceInDb
 from kardex.repos.v1.receipts import AppliedInvoice, CreateReceipt, ReceiptInDb
 from kardex.services.mongo_collections.v1 import ReceiptsCollection
 from kardex.tools import InvalidOperation, TimeTools, UuidTool
+from kardex.tools.app_settings_tool import AppSettingsTool
+
+
+async def ensure_mixed_payments_enabled() -> None:
+    """Valida que los pagos combinados estén habilitados en AppSettings."""
+    settings = await AppSettingsTool().get_current_app_settings()
+    if settings is None or not settings.useMixedPayments:
+        raise InvalidOperation(
+            "Los pagos combinados no están habilitados en la configuración."
+        )
 
 
 def validate_mixed_payment(

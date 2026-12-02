@@ -28,6 +28,7 @@ from kardex.services.mongo_collections.v1 import (
 
 from kardex.core.policies import InvoiceRoundingPolicy
 from kardex.core.invoice_register.process_mixed_payment import (
+    ensure_mixed_payments_enabled,
     normalize_mixed_payments,
     process_mixed_payment,
     validate_mixed_payment,
@@ -246,6 +247,7 @@ async def process_invoice(
                 parts=create_invoice.mixedPayments,
             )
             if create_invoice.paymentType == "mixed":
+                await ensure_mixed_payments_enabled()
                 create_invoice.mixedPayments = normalize_mixed_payments(
                     create_invoice.mixedPayments,
                     mixed_decision,
@@ -377,6 +379,7 @@ async def process_anon_invoice(
                 parts=create_invoice.mixedPayments,
             )
             if create_invoice.paymentType == "mixed":
+                await ensure_mixed_payments_enabled()
                 create_invoice.mixedPayments = normalize_mixed_payments(
                     create_invoice.mixedPayments,
                     mixed_decision,

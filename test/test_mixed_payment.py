@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from kardex.core.invoice_register.process_mixed_payment import (
+    ensure_mixed_payments_enabled,
     normalize_mixed_payments,
     process_mixed_payment,
     validate_mixed_payment,
@@ -247,4 +248,27 @@ async def test_report_manager_daily_summary_avoids_double_count() -> None:
     assert summary.totalReceipts == 0
     assert summary.receiptCount == 0
     assert summary.cashSales + summary.totalReceiptCash == 1000
+
+
+@pytest.mark.asyncio
+async def test_ensure_mixed_payments_enabled_checks_app_settings() -> None:
+    from kardex.repos.v1.app_settings import AppSettingInDb
+
+    disabled = AppSettingInDb(id="Default", createdAt=1, useMixedPayments=False)
+    enabled = AppSettingInDb(id="Default", createdAt=1, useMixedPayments=True)
+
+    with patch(
+        "kardex.core.invoice_register.process_mixed_payment.AppSettingsTool"
+    ) as mock_tool:
+        mock_tool.return_value.get_current_app_settings = AsyncMock(
+            return_value=disabled
+        )
+        with pytest.raises(InvalidOperation):
+            await ensure_mixed_payments_enabled()
+
+        mock_tool.return_value.get_current_app_settings = AsyncMock(
+            return_value=enabled
+        )
+        await ensure_mixed_payments_enabled()
+
 
