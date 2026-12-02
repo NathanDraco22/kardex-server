@@ -220,6 +220,24 @@ class ReceiptsCollection(BaseMongoCollection):
                         "_id": "$paymentMethod",
                         "total": {"$sum": "$total"},
                         "count": {"$sum": 1},
+                        "mixedTotal": {
+                            "$sum": {
+                                "$cond": [
+                                    {"$eq": ["$isMixedPayment", True]},
+                                    "$total",
+                                    0,
+                                ]
+                            }
+                        },
+                        "mixedCount": {
+                            "$sum": {
+                                "$cond": [
+                                    {"$eq": ["$isMixedPayment", True]},
+                                    1,
+                                    0,
+                                ]
+                            }
+                        },
                     }
                 },
                 {
@@ -228,6 +246,8 @@ class ReceiptsCollection(BaseMongoCollection):
                         "paymentMethod": "$_id",
                         "total": 1,
                         "count": 1,
+                        "mixedTotal": 1,
+                        "mixedCount": 1,
                     }
                 },
             ]
