@@ -152,6 +152,8 @@ async def process_incoming_transfer(
                             "salePrice2": item.salePrice2,
                             "salePrice3": item.salePrice3,
                             "salePrice4": item.salePrice4,
+                            "salePrice5": item.salePrice5,
+                            "salePrice6": item.salePrice6,
                         },
                     )
                     update_operations.append(new_update_op)

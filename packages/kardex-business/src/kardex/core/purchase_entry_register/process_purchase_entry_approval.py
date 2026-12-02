@@ -64,6 +64,8 @@ def _build_sale_price_plan(
                     "salePrice2": 0,
                     "salePrice3": 0,
                     "salePrice4": 0,
+                    "salePrice5": 0,
+                    "salePrice6": 0,
                     "discounts": [],
                     field: item.updatedSalePrice,
                 }

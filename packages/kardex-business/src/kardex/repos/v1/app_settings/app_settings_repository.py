@@ -10,22 +10,30 @@ from .models.app_setting_model import (
 
 
 PURCHASE_ENTRIES_SETTINGS_KEY = "purchaseEntries"
+PRICE_LABELS_SETTINGS_KEY = "priceLabels"
+
+# Objetos anidados que nunca son nullable en `AppSettingInDb`. Un `None`
+# explícito no debe llegar a `$set` porque rompería la lectura del documento.
+_NON_NULLABLE_NESTED_KEYS = (
+    PURCHASE_ENTRIES_SETTINGS_KEY,
+    PRICE_LABELS_SETTINGS_KEY,
+)
 
 
-def _is_purchase_entries_path(path: str) -> bool:
-    return path == PURCHASE_ENTRIES_SETTINGS_KEY or path.startswith(
-        f"{PURCHASE_ENTRIES_SETTINGS_KEY}."
+def _is_protected_nested_path(path: str) -> bool:
+    return any(
+        path == key or path.startswith(f"{key}.")
+        for key in _NON_NULLABLE_NESTED_KEYS
     )
 
 
 def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     """Aplana diccionarios anidados a claves con punto para `$set` parcial.
 
-    Evita que actualizar `purchaseEntries.useBonus` reemplace todo el objeto
-    `purchaseEntries` y borre las banderas hermanas.
+    Evita que actualizar `purchaseEntries.useBonus` o `priceLabels.price1`
+    reemplace todo el objeto y borre las claves hermanas.
 
-    Los `None` de `purchaseEntries` y de sus banderas se omiten porque el
-    objeto y sus campos no son nullable en `AppSettingInDb`. El resto de
+    Los `None` de los objetos anidados no nullable se omiten. El resto de
     settings conserva el comportamiento actual: un `None` explícito se escribe
     (por ejemplo `companyLogoUrl`).
     """
@@ -33,7 +41,7 @@ def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     flat: dict[str, Any] = {}
     for key, value in data.items():
         path = f"{prefix}.{key}" if prefix else key
-        if value is None and _is_purchase_entries_path(path):
+        if value is None and _is_protected_nested_path(path):
             continue
         if isinstance(value, dict):
             if value:

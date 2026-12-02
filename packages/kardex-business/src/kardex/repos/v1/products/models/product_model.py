@@ -12,7 +12,7 @@ class ExtraUnit(BaseModel):
 
 class PriceCondition(BaseModel):
     minQuantity: float = Field(gt=0)
-    priceLevel: int = Field(ge=1, le=4)
+    priceLevel: int = Field(ge=1, le=6)
 
 
 def _normalize_price_conditions(

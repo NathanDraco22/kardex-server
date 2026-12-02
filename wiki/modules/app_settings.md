@@ -63,16 +63,21 @@ flowchart TD
 | `requireShiftForConvertedOrders` | `bool` | `False` | Cuando `useShifts` y `chargeConvertedOrdersToShift` están activos, exige un turno abierto en la sucursal para convertir una orden o cotización a factura; si no hay turno, la conversión se bloquea. |
 | `allowCancellationsOutsideShift` | `bool` | `False` | Permite crear y aprobar solicitudes de anulación de facturas y recibos pertenecientes a un turno ya cerrado. No omite las demás validaciones (devoluciones, notas de crédito, abonos o estado del documento); los arqueos cerrados conservan sus totales guardados. |
 | `roundUpInvoiceTotals` | `bool` | `False` | Redondea el subtotal de cada línea hacia arriba y los descuentos hacia abajo para que subtotal y total queden en unidades enteras de la moneda. Solo aplica a facturas nuevas (directas, anónimas y conversiones); no modifica órdenes, cotizaciones ni facturas existentes. |
-| `useClientPreferredPrices` | `bool` | `True` | Habilita en el frontend el precio preferencial por cliente. Cada cliente aporta `usePreferredPrice` (si aplica su nivel) y `defaultPriceLevel` (`1..4`); “Sin Preferencia” es `False` + nivel `1`. El backend solo persiste las banderas y el nivel; la decisión de repreciso vive en `ClientPricePreferencePolicy` del frontend. |
+| `useClientPreferredPrices` | `bool` | `True` | Habilita en el frontend el precio preferencial por cliente. Cada cliente aporta `usePreferredPrice` (si aplica su nivel) y `defaultPriceLevel` (`1..4`, o `1..6` si `useExtraPrices` está activo); “Sin Preferencia” es `False` + nivel `1`. El backend solo persiste las banderas y el nivel; la decisión de repreciso vive en `ClientPricePreferencePolicy` del frontend. |
+| `useExtraPrices` | `bool` | `False` | Habilita en el frontend los niveles de precio 5 y 6 (`salePrice5`/`salePrice6`) en perfiles de venta, transferencias, compras, clientes y condiciones. El backend solo persiste la bandera y los montos; los niveles 5/6 se conservan al apagarla. |
+| `priceLabels` | `PriceLabelsSettings` | `"Precio 1".."Precio 6"` | Objeto anidado `price1..price6` con etiquetas visuales de los niveles. No interviene en cálculos. El límite de 8 caracteres y la normalización se validan en el frontend; el backend solo persiste. |
 | `useAbonoReceivedAmount` | `bool` | `False` | Permite que el abono rápido capture por separado el monto a abonar y el dinero recibido. La decisión y el cálculo del cambio viven en el frontend (`AbonoPaymentPolicy`); el backend solo persiste la bandera y sigue validando el `paymentDetail` del recibo con `ReceiptPaymentPolicy`. |
 | `companyLogoUrl` | `str \| None` | `None` | URL pública de la imagen corporativa global de la empresa. Es un parámetro solo estético usado en el home y el selector de sucursales; no se usa en documentos, reportes ni cálculos. |
 | `createdAt` | `int` | Unix ms | Fecha y hora de creación en milisegundos. |
 | `updatedAt` | `int \| None` | `None` | Fecha y hora de última actualización en milisegundos. |
 
+- **Nota operativa:** `useExtraPrices` está pensada para activarse y mantenerse encendida. El backend no reescribe documentos existentes al cambiarla ni normaliza líneas ya guardadas con nivel 5/6. Tampoco distingue transferencias legacy/lite sin `salePrice5/6`; si se habilita `lite`, hay que corregir `process_incoming_transfer` para no escribir `0` en el destino.
+
 - **Modelos disponibles:**
   - `BaseAppSetting`: Atributos comunes.
   - `CreateAppSetting`: Modelo de creación con `id: "Default"`.
   - `UpdateAppSetting`: Modelo de actualización parcial (`PATCH`) con todos los campos opcionales (`None`).
+  - `PriceLabelsSettings` / `UpdatePriceLabelsSettings`: Etiquetas visuales `price1..price6` (solo persistencia; el límite de 8 caracteres se valida en el frontend).
   - `AppSettingInDb`: Entidad persistida en MongoDB con sellos de tiempo.
 
 ---
@@ -84,6 +89,7 @@ flowchart TD
   - Implementa el patrón Singleton `get_instance()`.
   - Provee `get_current_app_settings()`: Obtiene el registro `"Default"` o lo crea automáticamente al vuelo si la base de datos está vacía.
   - `update_app_setting_by_id()`: Aplica `model_dump(exclude_unset=True)` e inyecta la marca de tiempo `updatedAt = TimeTools.get_now_in_milliseconds()`.
+  - `_flatten_update()` aplana `purchaseEntries` y `priceLabels` a claves con punto (`priceLabels.price1`) para no borrar claves hermanas y omite los `None` de esos objetos anidados no nullable.
 
 ---
 

@@ -31,6 +31,31 @@ class UpdatePurchaseEntrySettings(BaseModel):
     applyGlobalDiscountsToCost: bool | None = None
 
 
+class PriceLabelsSettings(BaseModel):
+    """Nombres visuales de los niveles de precio.
+
+    Son solo etiquetas de interfaz: el límite de longitud y su normalización
+    viven en el frontend. El backend conserva los defaults para documentos
+    legacy que todavía no tengan el objeto.
+    """
+
+    price1: str = "Precio 1"
+    price2: str = "Precio 2"
+    price3: str = "Precio 3"
+    price4: str = "Precio 4"
+    price5: str = "Precio 5"
+    price6: str = "Precio 6"
+
+
+class UpdatePriceLabelsSettings(BaseModel):
+    price1: str | None = None
+    price2: str | None = None
+    price3: str | None = None
+    price4: str | None = None
+    price5: str | None = None
+    price6: str | None = None
+
+
 class BaseAppSetting(BaseModel):
     useDefaultProfitMargin: bool = False
     defaultProfitMargin: float = 20.0
@@ -65,6 +90,10 @@ class BaseAppSetting(BaseModel):
     roundUpInvoiceTotals: bool = False
     useClientPreferredPrices: bool = True
     usePriceConditions: bool = False
+    useExtraPrices: bool = False
+    priceLabels: PriceLabelsSettings = Field(
+        default_factory=PriceLabelsSettings
+    )
     taxIdLabel: str = Field(default="RUC", min_length=1, max_length=32)
     taxName: str = Field(default="IVA", min_length=1, max_length=24)
     taxRate: float = Field(default=15.0, ge=0, le=100)
@@ -114,6 +143,8 @@ class UpdateAppSetting(BaseModel):
     roundUpInvoiceTotals: bool | None = None
     useClientPreferredPrices: bool | None = None
     usePriceConditions: bool | None = None
+    useExtraPrices: bool | None = None
+    priceLabels: UpdatePriceLabelsSettings | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     taxName: str | None = Field(default=None, min_length=1, max_length=24)
     taxRate: float | None = Field(default=None, ge=0, le=100)

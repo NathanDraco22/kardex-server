@@ -36,7 +36,7 @@ class PurchaseEntryItem(BaseModel):
     finalLineTotal: int = 0
     effectiveBaseUnitCost: int = 0
     effectivePriceUnitCost: int = 0
-    selectedPriceLevel: int = Field(default=1, ge=1, le=4)
+    selectedPriceLevel: int = Field(default=1, ge=1, le=6)
     previousSalePrice: int = Field(default=0, ge=0)
     updatedSalePrice: int | None = Field(default=None, ge=0)
     expirationDate: int | None = None
@@ -52,7 +52,7 @@ class CreatePurchaseEntryItem(BaseModel):
     discountType: PurchaseDiscountType = "none"
     discountValue: int = Field(default=0, ge=0)
     applyTax: bool = False
-    selectedPriceLevel: int = Field(default=1, ge=1, le=4)
+    selectedPriceLevel: int = Field(default=1, ge=1, le=6)
     updatedSalePrice: int | None = Field(default=None, ge=0)
     expirationDate: int | None = None
 

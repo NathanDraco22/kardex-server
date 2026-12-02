@@ -1,5 +1,23 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-02 (Precios extra 5/6 y etiquetas visuales `priceLabels`)
+### Objetivo
+Agregar `useExtraPrices` y `priceLabels` en `AppSettings`, extender perfiles de venta y transferencias con `salePrice5`/`salePrice6`, y permitir niveles de precio hasta 6 en condiciones y compras. Los backends no aplican reglas de negocio de precios: solo persisten y propagan los datos.
+
+### Resumen Técnico
+- **`AppSettings`:** `useExtraPrices: bool = False`; submodelos `PriceLabelsSettings` (`price1..price6`, defaults `"Precio N"`) y `UpdatePriceLabelsSettings`. `priceLabels` es solo visual: no hay `max_length` ni validadores en backend; el límite de 8 caracteres vive en el frontend.
+- **Flatten (`app_settings_repository.py`):** `_NON_NULLABLE_NESTED_KEYS = ("purchaseEntries", "priceLabels")`; `_is_protected_nested_path` evita escribir `None` en objetos anidados no nullable.
+- **Perfiles y transferencias:** `salePrice5`/`salePrice6` en `BaseProductSaleProfile`, `UpdateProductSaleProfile` y `TransferItem`; `process_incoming_transfer` copia ambos al perfil destino.
+- **Condiciones y compras:** `PriceCondition.priceLevel` y `selectedPriceLevel` de `CreatePurchaseEntryItem`/`PurchaseEntryItem` aceptan hasta 6; `SALE_PRICE_FIELDS` incluye 5/6 y la aprobación de compras inicializa ambos en 0 al crear un perfil.
+- **Tests:** nuevo `test/test_extra_prices_and_labels.py`; `test_price_conditions.py` actualizado para aceptar 5/6 y rechazar 7.
+- **Riesgo aceptado (ALTO-2):** no se modificó `process_incoming_transfer` para distinguir claves ausentes; una transferencia legacy o de `lite` sin `salePrice5/6` puede escribir 0 en el destino si este ya tiene valores configurados. Se asume que no habrá esos documentos después de configurar 5/6; si se habilita `lite`, corregir con `item.model_fields_set`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/` + archivos tocados: `All checks passed!`
+- `ruff check packages/kardex-business/src/kardex/ app/ test/`: 3 E402 preexistentes en `test/test_user_roles.py` (archivo no modificado).
+- `ty check`: `All checks passed!`
+- `pytest -q`: **660 passed**
+
 ## Fecha: 2026-12-01 (Impuesto global en `AppSettings` e integración en Entradas por Compra)
 ### Objetivo
 Agregar la configuración global del impuesto (`taxName`, por defecto `"IVA"`, y `taxRate`, por defecto `15.0`) en `AppSettings` y aplicarlo en el cálculo de costos efectivos y totales de **Entradas por Compra (`purchase_entries`)**.
