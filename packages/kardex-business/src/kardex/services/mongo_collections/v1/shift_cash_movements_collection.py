@@ -46,7 +46,8 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
             query["createdAt"] = date_filter
 
         offset = int(kwargs.get("offset") or 0)
-        limit = int(kwargs.get("limit") or 50)
+        raw_limit = kwargs.get("limit")
+        limit = 50 if raw_limit is None else int(raw_limit)
 
         cursor = (
             collection.find(query)

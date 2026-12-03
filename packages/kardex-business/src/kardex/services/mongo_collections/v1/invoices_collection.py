@@ -20,6 +20,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         cursor = (
             collection.find(result.query)
@@ -37,6 +39,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         cursor = (
             collection.find(result.query)
@@ -58,6 +62,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
         result.query["saleItems.product.id"] = product_id
         if "status" not in result.query:
             result.query["status"] = {"$ne": "cancelled"}
@@ -90,6 +96,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
         result.query["saleItems.product.id"] = product_id
         if "status" not in result.query:
             result.query["status"] = {"$ne": "cancelled"}
@@ -146,6 +154,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
         if "status" not in result.query:
             result.query["status"] = {"$ne": "cancelled"}
 
@@ -363,6 +373,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
         if "status" not in result.query:
             result.query["status"] = {"$ne": "cancelled"}
 

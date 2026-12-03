@@ -18,6 +18,8 @@ class ReceiptsCollection(BaseMongoCollection):
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)
+        if query.pop("excludeDeleted", False):
+            query.setdefault("isDeleted", {"$ne": True})
 
         if kwargs.get("startDate") and kwargs.get("endDate"):
             query["createdAt"] = {
@@ -507,6 +509,8 @@ class ReceiptsCollection(BaseMongoCollection):
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)
+        if query.pop("excludeDeleted", False):
+            query.setdefault("isDeleted", {"$ne": True})
 
         cursor = collection.find(query).sort("createdAt", -1).skip(offset).limit(limit)
 

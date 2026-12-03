@@ -132,7 +132,7 @@ class DevolutionsRepository:
     async def get_confirmed_totals_by_user_and_date(
         self,
         branch_id: str,
-        user_id: str,
+        user_id: str | None,
         start_date: int,
         end_date: int,
     ) -> dict[str, int]:

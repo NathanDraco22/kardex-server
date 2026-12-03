@@ -11,5 +11,6 @@ class ReceiptFilterParams(BaseFilterParams):
     paymentMethod: PaymentMethod | None = None
     nePaymentMethod: PaymentMethod | None = None
     endDate: int | None = None
+    excludeDeleted: bool = False
     createdBy: str | None = None
     shiftId: str | None = None

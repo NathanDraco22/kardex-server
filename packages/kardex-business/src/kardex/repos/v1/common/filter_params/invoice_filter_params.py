@@ -13,6 +13,7 @@ class InvoiceFilterParams(BaseFilterParams):
     endDate: int | None = None
     byPaidAt: bool = False
     status: InvoiceStatus | None = None
+    excludeCancelled: bool = False
     createdBy: str | None = None
     shiftId: str | None = None
     cursorDate: int | None = None
