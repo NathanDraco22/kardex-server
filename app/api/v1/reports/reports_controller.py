@@ -173,12 +173,16 @@ class ReportsController:
             startDate=params.startDate,
             endDate=params.endDate,
             createdBy=params.userId,
+            excludeCancelled=True,
+            limit=0,
         )
         receipt_filter = ReceiptFilterParams(
             branchId=params.branchId,
             startDate=params.startDate,
             endDate=params.endDate,
             createdBy=params.userId,
+            excludeDeleted=True,
+            limit=0,
         )
         detail_invoices = await self.invoices_repo.get_all_invoices(invoice_filter)
         detail_receipts = await self.receipts_repo.get_all_receipts(receipt_filter)
@@ -200,7 +204,7 @@ class ReportsController:
                 startDate=params.startDate,
                 endDate=params.endDate,
                 createdBy=params.userId,
-                limit=500,
+                limit=0,
             )
             shift_cash_movements = (
                 await self.shift_cash_movements_repo.get_all_shift_cash_movements(
@@ -211,31 +215,27 @@ class ReportsController:
             logger.exception("No se pudieron consultar los movimientos de caja")
             shift_cash_movements = []
 
-        devolution_totals: dict[str, int] = {"total": 0, "count": 0}
-        credit_note_totals: dict[str, int] = {"total": 0, "count": 0}
-
-        if params.userId is not None:
-            devolutions_result, credit_notes_result = await asyncio.gather(
-                self.devolutions_repo.get_confirmed_totals_by_user_and_date(
-                    params.branchId,
-                    params.userId,
-                    params.startDate,
-                    params.endDate,
-                ),
-                self.credit_notes_repo.get_amount_totals_by_user_and_date(
-                    params.branchId,
-                    params.userId,
-                    params.startDate,
-                    params.endDate,
-                ),
-                return_exceptions=True,
-            )
-            devolution_totals = self._safe_totals_result(
-                devolutions_result, "devoluciones confirmadas"
-            )
-            credit_note_totals = self._safe_totals_result(
-                credit_notes_result, "notas de crédito de monto"
-            )
+        devolutions_result, credit_notes_result = await asyncio.gather(
+            self.devolutions_repo.get_confirmed_totals_by_user_and_date(
+                params.branchId,
+                params.userId,
+                params.startDate,
+                params.endDate,
+            ),
+            self.credit_notes_repo.get_amount_totals_by_user_and_date(
+                params.branchId,
+                params.userId,
+                params.startDate,
+                params.endDate,
+            ),
+            return_exceptions=True,
+        )
+        devolution_totals = self._safe_totals_result(
+            devolutions_result, "devoluciones confirmadas"
+        )
+        credit_note_totals = self._safe_totals_result(
+            credit_notes_result, "notas de crédito de monto"
+        )
 
         return TotalsResult(
             branchId=params.branchId,

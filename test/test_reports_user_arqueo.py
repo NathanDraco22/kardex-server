@@ -82,7 +82,33 @@ async def test_report_includes_devolution_and_credit_note_totals_for_user() -> N
 
 
 @pytest.mark.asyncio
-async def test_report_keeps_zero_totals_without_user_id() -> None:
+async def test_report_includes_devolution_and_credit_note_totals_without_user_id() -> None:
+    controller = _build_controller()
+    devolutions_repo = _devolutions_repo(controller)
+    credit_notes_repo = _credit_notes_repo(controller)
+    devolutions_repo.get_confirmed_totals_by_user_and_date = AsyncMock(
+        return_value={"total": 8_300, "count": 2}
+    )
+    credit_notes_repo.get_amount_totals_by_user_and_date = AsyncMock(
+        return_value={"total": 1_500, "count": 1}
+    )
+
+    result = await controller.get_total_results_by_date_range(_params(None))
+
+    assert result.devolutionTotal == 8_300
+    assert result.devolutionCount == 2
+    assert result.creditNoteTotal == 1_500
+    assert result.creditNoteCount == 1
+    devolutions_repo.get_confirmed_totals_by_user_and_date.assert_awaited_once_with(
+        "branch-1", None, 1_700_000_000_000, 1_700_086_400_000
+    )
+    credit_notes_repo.get_amount_totals_by_user_and_date.assert_awaited_once_with(
+        "branch-1", None, 1_700_000_000_000, 1_700_086_400_000
+    )
+
+
+@pytest.mark.asyncio
+async def test_report_requests_unbounded_non_cancelled_detail_lists() -> None:
     controller = _build_controller()
     devolutions_repo = _devolutions_repo(controller)
     credit_notes_repo = _credit_notes_repo(controller)
@@ -93,14 +119,19 @@ async def test_report_keeps_zero_totals_without_user_id() -> None:
         return_value={"total": 0, "count": 0}
     )
 
-    result = await controller.get_total_results_by_date_range(_params(None))
+    await controller.get_total_results_by_date_range(_params("user-1"))
 
-    assert result.devolutionTotal == 0
-    assert result.devolutionCount == 0
-    assert result.creditNoteTotal == 0
-    assert result.creditNoteCount == 0
-    devolutions_repo.get_confirmed_totals_by_user_and_date.assert_not_awaited()
-    credit_notes_repo.get_amount_totals_by_user_and_date.assert_not_awaited()
+    invoice_filter = cast(Any, controller.invoices_repo).get_all_invoices.await_args.args[0]
+    receipt_filter = cast(Any, controller.receipts_repo).get_all_receipts.await_args.args[0]
+    movement_filter = cast(
+        Any, controller.shift_cash_movements_repo
+    ).get_all_shift_cash_movements.await_args.args[0]
+
+    assert invoice_filter.limit == 0
+    assert invoice_filter.excludeCancelled is True
+    assert receipt_filter.limit == 0
+    assert receipt_filter.excludeDeleted is True
+    assert movement_filter.limit == 0
 
 
 @pytest.mark.asyncio
