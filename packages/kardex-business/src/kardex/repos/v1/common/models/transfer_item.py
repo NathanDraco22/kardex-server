@@ -20,3 +20,5 @@ class TransferItem(BaseModel):
     salePrice2: int = 0
     salePrice3: int = 0
     salePrice4: int = 0
+    salePrice5: int = 0
+    salePrice6: int = 0

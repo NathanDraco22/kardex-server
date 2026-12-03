@@ -37,6 +37,8 @@ class BaseProductSaleProfile(BaseModel):
     salePrice2: int = 0
     salePrice3: int = 0
     salePrice4: int = 0
+    salePrice5: int = 0
+    salePrice6: int = 0
     discounts: list[Discount] = []
 
 
@@ -49,6 +51,8 @@ class UpdateProductSaleProfile(BaseModel):
     salePrice2: int | None = None
     salePrice3: int | None = None
     salePrice4: int | None = None
+    salePrice5: int | None = None
+    salePrice6: int | None = None
     discounts: list[Discount] | None = None
 
 

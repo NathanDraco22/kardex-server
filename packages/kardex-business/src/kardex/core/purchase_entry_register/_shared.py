@@ -25,6 +25,8 @@ SALE_PRICE_FIELDS: dict[int, str] = {
     2: "salePrice2",
     3: "salePrice3",
     4: "salePrice4",
+    5: "salePrice5",
+    6: "salePrice6",
 }
 
 

@@ -98,10 +98,17 @@ def test_price_condition_rejects_non_positive_min_quantity(min_qty: float) -> No
         PriceCondition(minQuantity=min_qty, priceLevel=2)
 
 
-@pytest.mark.parametrize("price_level", [0, -1, 5, 99])
+@pytest.mark.parametrize("price_level", [0, -1, 7, 99])
 def test_price_condition_rejects_out_of_range_price_level(price_level: int) -> None:
     with pytest.raises(ValidationError):
         PriceCondition(minQuantity=2.0, priceLevel=price_level)
+
+
+@pytest.mark.parametrize("price_level", [5, 6])
+def test_price_condition_accepts_extra_price_levels(price_level: int) -> None:
+    condition = PriceCondition(minQuantity=2.0, priceLevel=price_level)
+
+    assert condition.priceLevel == price_level
 
 
 @pytest.mark.parametrize(
