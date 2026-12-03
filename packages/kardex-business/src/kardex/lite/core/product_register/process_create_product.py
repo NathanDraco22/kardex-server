@@ -81,7 +81,10 @@ async def process_create_product(
                     salePrice2=0,
                     salePrice3=0,
                     salePrice4=0,
+                    salePrice5=0,
+                    salePrice6=0,
                     discounts=[],
+                    updatedAt=now_in_milliseconds,
                 )
 
                 new_accounts.append(new_account.model_dump())

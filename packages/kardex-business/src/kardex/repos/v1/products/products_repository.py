@@ -9,7 +9,9 @@ from .models.product_model import (
     CreateProductWithData,
 )
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.policies.app_settings import AppSettingsPolicy
 from kardex.tools import UuidTool, TimeTools, generate_prefixes
+from kardex.tools.app_settings_tool import AppSettingsTool
 from kardex.kardex_config import KardexConfig
 from kardex.lite.core.product_register.process_create_product import process_create_product
 from kardex.core.product_register.process_create_product_with_data import (
@@ -44,6 +46,10 @@ class ProductsRepository:
 
         create_product.branchId = None
         if KardexConfig().createFullProductProfile:
+            return await process_create_product(create_product)
+
+        app_settings = await AppSettingsTool().get_current_app_settings()
+        if AppSettingsPolicy(app_settings).use_purchase_entries:
             return await process_create_product(create_product)
 
         if not create_product.code:

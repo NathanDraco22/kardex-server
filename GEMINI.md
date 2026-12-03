@@ -1,5 +1,19 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-02 (Cuentas y perfiles por defecto en `create_product` con módulo de compras activo)
+### Objetivo
+Cuando el módulo de compras (`purchaseEntries.enabled`) está activo en `AppSettings`, asegurar que `create_product` (`POST /api/v1/products`) cree automáticamente `ProductAccountInDb` y `ProductSaleProfileInDb` con valores por defecto (`0`) en todas las sucursales.
+
+### Resumen Técnico
+- **`ProductsRepository.create_product` (`packages/kardex-business/src/kardex/repos/v1/products/products_repository.py`):** consulta `AppSettingsTool().get_current_app_settings()` y evalúa `AppSettingsPolicy(app_settings).use_purchase_entries`. Si `createFullProductProfile` o `use_purchase_entries` es `True`, delega en `process_create_product(create_product)`.
+- **`process_create_product` (`packages/kardex-business/src/kardex/lite/core/product_register/process_create_product.py`):** completado `salePrice5=0`, `salePrice6=0` y `updatedAt=now_in_milliseconds` en `ProductSaleProfileInDb`.
+- **Tests:** agregado `test/test_create_product_purchase_module.py`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_create_product_purchase_module.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_create_product_purchase_module.py test/test_product_types.py test/test_purchase_entries.py -q`: **82 passed**
+
 ## Fecha: 2026-12-02 (Precios extra 5/6 y etiquetas visuales `priceLabels`)
 ### Objetivo
 Agregar `useExtraPrices` y `priceLabels` en `AppSettings`, extender perfiles de venta y transferencias con `salePrice5`/`salePrice6`, y permitir niveles de precio hasta 6 en condiciones y compras. Los backends no aplican reglas de negocio de precios: solo persisten y propagan los datos.
