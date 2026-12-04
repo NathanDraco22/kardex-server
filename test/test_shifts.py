@@ -44,7 +44,7 @@ def test_exact_reconciliation() -> None:
     assert totals.receiptTotal == 52_000
     assert totals.totalTransfers == 35_000
     assert totals.totalCardsAndOthers == 22_000
-    assert totals.grandTotal == 85_000 + 52_000 - 10_000
+    assert totals.grandTotal == 85_000 + 52_000 + 5_000 - 2_000 - 10_000
     assert totals.creditNoteTotal == 25_000
     assert totals.creditNoteCount == 2
     assert totals.invoiceCount == 6

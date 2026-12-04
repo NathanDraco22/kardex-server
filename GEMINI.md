@@ -1,5 +1,18 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-04 (Script de sincronización de `ProductSaleProfiles` hacia `ORIGIN_BRANCH`)
+### Objetivo
+Asegurar mediante un script CLI que todo producto que tenga un `ProductSaleProfile` en cualquier otra sucursal también exista en `ORIGIN_BRANCH`, respetando sin sobrescribir los perfiles que ya existan en `ORIGIN_BRANCH`.
+
+### Resumen Técnico
+- **Script (`tools/sync_origin_sale_profiles.py`):** consulta `ProductSaleProfiles` de las demás sucursales (o las indicadas con `--source-ids`), excluye los `productId` ya presentes en `--origin-id`, omite productos eliminados/inexistentes en `Products` (salvo `--include-deleted`), elige de forma determinística el perfil fuente (`salePrice > 0`, mayor `updatedAt`, `branchId`) e inserta en lotes mediante `bulk_write` con `UpdateOne(..., {"$setOnInsert": ...}, upsert=True)`. Soporta `--dry-run`.
+- **Tests:** agregado `test/test_sync_origin_sale_profiles.py` (`4 passed`).
+
+### Verificación
+- `ruff check tools/sync_origin_sale_profiles.py test/test_sync_origin_sale_profiles.py packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_sync_origin_sale_profiles.py -q`: **4 passed**
+
 ## Fecha: 2026-12-02 (Cuentas y perfiles por defecto en `create_product` con módulo de compras activo)
 ### Objetivo
 Cuando el módulo de compras (`purchaseEntries.enabled`) está activo en `AppSettings`, asegurar que `create_product` (`POST /api/v1/products`) cree automáticamente `ProductAccountInDb` y `ProductSaleProfileInDb` con valores por defecto (`0`) en todas las sucursales.
