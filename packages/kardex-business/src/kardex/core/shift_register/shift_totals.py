@@ -217,7 +217,8 @@ def compute_shift_totals(
     Reglas:
     - `expectedCash` = fondo inicial + facturas en efectivo + recibos en efectivo
       + entradas manuales - devoluciones confirmadas - salidas manuales.
-    - `grandTotal` = ventas de contado (facturas no-crédito) + recibos - devoluciones.
+    - `grandTotal` = ventas de contado (facturas no-crédito) + recibos
+      + entradas manuales - salidas manuales - devoluciones.
     - Una factura a crédito no entra en efectivo; su cobro posterior entra como recibo.
     - Las facturas anuladas se reportan en `cancelledInvoice*` solo de forma informativa
       (ya están excluidas de `invoices`, por lo que no se restan doble).
@@ -267,7 +268,13 @@ def compute_shift_totals(
         + receipt_breakdown.card
         + receipt_breakdown.other
     )
-    grand_total = invoice_cash_sales_total + receipt_total - devolution_total
+    grand_total = (
+        invoice_cash_sales_total
+        + receipt_total
+        + cash_in_total
+        - cash_out_total
+        - devolution_total
+    )
 
     return ShiftTotals(
         invoiceCashTotal=invoice_breakdown.cash,
