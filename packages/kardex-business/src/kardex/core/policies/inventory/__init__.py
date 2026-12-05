@@ -1,3 +1,4 @@
+from .negative_stock_policy import NegativeStockPolicy
 from .purchase_entry_feature_policy import PurchaseEntryFeaturePolicy
 from .purchase_entry_pricing_policy import (
     PurchaseEntryLineCalculation,
@@ -8,6 +9,7 @@ from .purchase_entry_pricing_policy import (
 )
 
 __all__ = [
+    "NegativeStockPolicy",
     "PurchaseEntryFeaturePolicy",
     "PurchaseEntryLineCalculation",
     "PurchaseEntryPricingPolicy",

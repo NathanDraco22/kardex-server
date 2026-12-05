@@ -28,10 +28,11 @@ class AppSettingsTool:
             )
         return self.__current_app_settings
 
-    async def refresh_current_app_settings(self) -> None:
+    async def refresh_current_app_settings(self) -> AppSettingInDb:
         app_settings_repo = AppSettingsRepository(
             app_settings_ds=AppSettingsDataSource()
         )
         self.__current_app_settings = (
             await app_settings_repo.get_current_app_settings()
         )
+        return self.__current_app_settings

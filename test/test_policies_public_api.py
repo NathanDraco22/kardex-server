@@ -21,6 +21,9 @@ EXPECTED_MODULES = {
     "InvoiceRoundingPolicy": (
         "kardex.core.policies.invoices.invoice_rounding_policy"
     ),
+    "NegativeStockPolicy": (
+        "kardex.core.policies.inventory.negative_stock_policy"
+    ),
     "PolicyDecision": "kardex.core.policies.decisions.policy_decision",
     "PurchaseEntryFeaturePolicy": (
         "kardex.core.policies.inventory.purchase_entry_feature_policy"

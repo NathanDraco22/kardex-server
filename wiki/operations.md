@@ -63,8 +63,7 @@ El contenedor trabaja en `/home/server/app` y ejecuta
 | `MONGO_URL` | `mongodb://localhost:27017` | Cadena de conexión a MongoDB. |
 | `DB_NAME` | `LedgerDB` | Base de datos usada por `MongoService`. |
 | `MODE` | *(sin default)* | `DEV` no arranca el scheduler; `PROD` oculta OpenAPI. |
-| `LITE_MODE` | `false` | Activa reglas de la edición Lite. |
-| `LET_NEGATIVE` | *(sin default)* | Sobrescribe `KardexConfig.letInvoiceWithNegative`. |
+| `LITE_MODE` | `false` | Activa reglas de la edición Lite (`followTransaction` y `createFullProductProfile`). |
 | `JWT_SECRET` | `secretApp` | Firma de tokens. **Cámbialo en producción.** |
 | `TELEGRAM_BOT_TOKEN` | *(sin default)* | Integración de notificaciones Telegram. |
 | `TELEGRAM_CHAT_ID` | `""` | Chat destino de notificaciones. |
@@ -104,11 +103,10 @@ Ajusta `KardexConfig` al arrancar (`app/app_lifespan.py`):
 
 | Bandera | `main` | `lite` |
 | :--- | :--- | :--- |
-| `letInvoiceWithNegative` | `false` | `true` |
 | `followTransaction` | `true` | `false` |
 | `createFullProductProfile` | `false` | `true` |
 
-`LET_NEGATIVE` tiene prioridad sobre `LITE_MODE` para `letInvoiceWithNegative`.
+`LITE_MODE` **no** participa en el stock negativo de facturación. La única fuente de `KardexConfig.letInvoiceWithNegative` es `AppSettings.allowNegativeStock`, sincronizada al final del arranque y tras cada `POST`/`PATCH`/`DELETE` de `app_settings`. No existe variable de entorno que controle esa bandera.
 
 ---
 

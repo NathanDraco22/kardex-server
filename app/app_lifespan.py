@@ -13,18 +13,14 @@ async def lifespan(app: FastAPI):
     is_lite = os.getenv("LITE_MODE", "false").lower() == "true"
 
     if is_lite:
-        KardexConfig().letInvoiceWithNegative = True
         KardexConfig().followTransaction = False
         KardexConfig().createFullProductProfile = True
     else:
-        KardexConfig().letInvoiceWithNegative = False
         KardexConfig().followTransaction = True
         KardexConfig().createFullProductProfile = False
 
-    let_negative = os.getenv("LET_NEGATIVE")
-    if let_negative is not None:
-        let_negative_value = let_negative.lower() == "true"
-        KardexConfig().letInvoiceWithNegative = let_negative_value
+    # letInvoiceWithNegative ya no se define aquí: solo lo escribe
+    # sync_negative_stock_flag() desde AppSettings.
 
     await init_services()
     if os.getenv("MODE") != "DEV":

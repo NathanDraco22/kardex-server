@@ -1,5 +1,30 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-05 (`allowNegativeStock` de AppSettings como única fuente)
+### Objetivo
+Convertir `AppSettings.allowNegativeStock` en la única fuente de verdad para permitir stock negativo en facturas, sin alterar el flujo actual de facturación: la salida sigue leyendo `KardexConfig.letInvoiceWithNegative`, pero ese valor ahora se sincroniza desde AppSettings al arrancar y tras cada POST/PATCH/DELETE de app-settings. **Se eliminó por completo el impacto de `LITE_MODE` y `LET_NEGATIVE` sobre los negativos**; esta entrada supersede las menciones históricas de esta bitácora que decían que el entorno decidía el stock negativo.
+
+### Resumen Técnico
+- **`NegativeStockPolicy` (`core/policies/inventory/negative_stock_policy.py`):** policy pura; `settings=None` → `False`, en caso contrario `bool(settings.allowNegativeStock)`. Exportada en el barrel de `inventory` y en `core/policies/__init__.py`.
+- **`app/core/runtime_flags.py`:** `sync_negative_stock_flag(settings)` copia la decisión de la policy a `KardexConfig.letInvoiceWithNegative`.
+- **`AppSettingsTool.refresh_current_app_settings()`:** ahora devuelve el `AppSettingInDb` recargado (antes `None`), sin cambiar el cacheo.
+- **`app/core/services_initializer.py`:** al final del arranque captura el settings recargado y sincroniza la bandera. Es la única escritura durante el arranque.
+- **`app/app_lifespan.py`:** se eliminaron las asignaciones de `letInvoiceWithNegative` de las ramas `LITE_MODE` y se eliminó el bloque `LET_NEGATIVE`. `LITE_MODE` solo conserva `followTransaction` y `createFullProductProfile`.
+- **`app_settings_controller.py`:** POST, PATCH y DELETE refrescan el caché y ejecutan `sync_negative_stock_flag`; firmas y respuestas intactas.
+- **Sin cambios** en `process_invoice.py`, `inventory_batch_transformer.py` ni `kardex_config.py`. Órdenes, traslados, devoluciones, notas de crédito y ajustes conservan su comportamiento.
+- **Tests:** nuevos `test/test_negative_stock_policy.py`, `test/test_negative_stock_sync.py` y `test/test_lifespan_negative_env.py`; `test/test_policies_public_api.py` actualizado para el nuevo export.
+- **Riesgo aceptado (MEDIO):** un tenant Lite con `allowNegativeStock=false` persistido (default) deja de permitir negativos al desplegar; no hay migración, el admin debe activar el switch. Además, la sincronización es por proceso (in-memory), igual que `AppSettingsTool`; con `--workers N` un PATCH solo actualiza al worker que lo atendió.
+- **Observación (MEDIO):** si el refresh falla tras un POST ya persistido, la respuesta puede ser 500; mismo patrón preexistente en PATCH/DELETE. No se modificó para mantener el alcance mínimo.
+- **Observación (BAJO):** el test de regresión del lifespan parte de `letInvoiceWithNegative=False`; podría añadirse el caso complementario con valor inicial `True` para cubrir una futura asignación incondicional a `False`.
+
+### Verificación
+- Rama `main`; stash `allowNegativeStock AppSettings source + env cleanup` aplicado limpiamente.
+- `ruff check packages/kardex-business/src/kardex/ app/` + tests nuevos: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `PYTHONPATH=app python -c "import main; print('OK')"`: **OK**
+- Tests impactados: `42 passed` (lifespan + policies + sync + app-settings policy), `107 passed` (app-settings + facturación) y `111 passed` (cash movements, receipts, credit notes, devolutions). Sin fallos.
+- Regresión del lifespan comprobada contra el código anterior: el test falla con `HEAD` y pasa con el cambio.
+
 ## Fecha: 2026-12-04 (Script de sincronización de `ProductSaleProfiles` hacia `ORIGIN_BRANCH`)
 ### Objetivo
 Asegurar mediante un script CLI que todo producto que tenga un `ProductSaleProfile` en cualquier otra sucursal también exista en `ORIGIN_BRANCH`, respetando sin sobrescribir los perfiles que ya existan en `ORIGIN_BRANCH`.

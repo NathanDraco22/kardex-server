@@ -1,4 +1,5 @@
 from fastapi import HTTPException, status
+from core.runtime_flags import sync_negative_stock_flag
 from kardex.repos.v1.app_settings import (
     CreateAppSetting,
     UpdateAppSetting,
@@ -15,7 +16,10 @@ class AppSettingsController:
         self.app_settings_repo = app_settings_repo
 
     async def create_app_setting(self, body: CreateAppSetting) -> AppSettingInDb:
-        return await self.app_settings_repo.create_app_setting(body)
+        created = await self.app_settings_repo.create_app_setting(body)
+        settings = await AppSettingsTool().refresh_current_app_settings()
+        sync_negative_stock_flag(settings)
+        return created
 
     async def get_all_app_settings(self) -> ListResponse[AppSettingInDb]:
         app_settings = await self.app_settings_repo.get_all_app_settings()
@@ -48,7 +52,8 @@ class AppSettingsController:
                 detail="AppSetting not found",
             )
 
-        await AppSettingsTool().refresh_current_app_settings()
+        settings = await AppSettingsTool().refresh_current_app_settings()
+        sync_negative_stock_flag(settings)
         return updated
 
     async def delete_app_setting_by_id(self, app_setting_id: str) -> AppSettingInDb:
@@ -58,7 +63,8 @@ class AppSettingsController:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="AppSetting not found",
             )
-        await AppSettingsTool().refresh_current_app_settings()
+        settings = await AppSettingsTool().refresh_current_app_settings()
+        sync_negative_stock_flag(settings)
         return deleted
 
 

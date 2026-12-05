@@ -271,7 +271,7 @@ La búsqueda rápida es **frontend-only**. Su regla P1 es no insertar ítems cua
 - Stock `0` con `restrictStock`: no se inserta.
 - Sin `restrictStock`: se permite una cantidad positiva y el backend decide.
 
-**La política de stock del backend no cambió:** `LET_NEGATIVE`/LITE sigue siendo la autoridad final. No se agregó revalidación al cobrar ni agrupación de líneas duplicadas.
+**Autoridad final del stock:** la facturación sigue leyendo `KardexConfig.letInvoiceWithNegative`, pero ahora esa bandera se sincroniza desde `AppSettings.allowNegativeStock` al arrancar y tras cada `POST`/`PATCH`/`DELETE` de `app_settings`. No se agregó revalidación al cobrar ni agrupación de líneas duplicadas.
 
 ### 10.5. Borradores de transferencia `v3`
 

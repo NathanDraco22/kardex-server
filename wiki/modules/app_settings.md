@@ -47,7 +47,7 @@ flowchart TD
 | `useExpirationDates` | `bool` | `True` | Activa o desactiva el seguimiento de lotes y fechas de vencimiento. |
 | `useOrders` | `bool` | `True` | Habilita el módulo comercial de órdenes de compra/venta. |
 | `useQuotations` | `bool` | `True` | Habilita el módulo de cotizaciones y presupuestos/proformas. |
-| `allowNegativeStock` | `bool` | `False` | Permite o bloquea facturación de productos sin existencias en sucursal. |
+| `allowNegativeStock` | `bool` | `False` | **Fuente de verdad** para permitir stock negativo en facturación. Se copia a `KardexConfig.letInvoiceWithNegative` al arrancar y tras cada `POST`/`PATCH`/`DELETE` de `app_settings`, por lo que manda en runtime. La facturación sigue leyendo `KardexConfig`, no esta bandera directamente. |
 | `alertMinStock` | `bool` | `True` | Activa alertas de inventario mínimo o crítico. |
 | `defaultPaymentTermDays` | `int` | `30` | Plazo predeterminado en días para facturas a crédito. |
 | `useHoldSales` | `bool` | `True` | Permite pausar y reanudar ventas pendientes (ventas en espera). |
@@ -98,7 +98,7 @@ flowchart TD
 - **Propósito:** Mantener en la memoria del proceso del servidor una copia en caliente de `AppSettingInDb` para permitir lecturas sin costo de acceso a MongoDB.
 - **Métodos:**
   - `get_current_app_settings() -> AppSettingInDb`: Retorna la configuración en caché (la consulta a la base de datos sólo si está vacía).
-  - `refresh_current_app_settings() -> None`: Recarga forzosamente la configuración activa desde la base de datos (se ejecuta automáticamente tras cualquier `PATCH` o `DELETE`).
+  - `refresh_current_app_settings() -> AppSettingInDb`: Recarga forzosamente la configuración activa desde la base de datos y devuelve el registro recargado (se ejecuta automáticamente tras cualquier `POST`, `PATCH` o `DELETE`).
 
 ---
 
@@ -106,6 +106,14 @@ flowchart TD
 - **Función:** `create_default_app_settings()` en `packages/kardex-business/src/kardex/core/default_values/create_default_app_settings.py`.
 - **Ejecución:** En `app/core/services_initializer.py`, durante el arranque de FastAPI (`lifespan` en `app_lifespan.py`).
 - Si la colección `AppSettings` no contiene el registro `"Default"`, se inicializa atómicamente con los valores por defecto del sistema.
+- Al final de `init_services()`, tras `AppSettingsTool().refresh_current_app_settings()`, se llama `sync_negative_stock_flag(settings)` (`app/core/runtime_flags.py`) para copiar `allowNegativeStock` a `KardexConfig.letInvoiceWithNegative`. Es la única escritura de esa bandera en el arranque: `app_lifespan.py` ya no la define ni lee variables de entorno para ella.
+
+### 2.6. Sincronización de stock negativo (`allowNegativeStock`)
+
+- **Policy:** `core/policies/inventory/negative_stock_policy.py` (`NegativeStockPolicy`) interpreta `AppSettingInDb | None` sin IO. Con `settings=None` devuelve `False` (conservador).
+- **Sincronización:** `app/core/runtime_flags.py` (`sync_negative_stock_flag`) asigna `KardexConfig().letInvoiceWithNegative = NegativeStockPolicy(settings).allows_invoice_negative`.
+- **Cuándo se ejecuta:** al final del arranque (`services_initializer.py`) y en `create_app_setting`, `update_app_setting_by_id` y `delete_app_setting_by_id` después del refresh del caché.
+- **Alcance:** la facturación (`process_invoice`, `inventory_batch_transformer`) no cambió; sigue leyendo `KardexConfig().letInvoiceWithNegative`. `AppSettings.allowNegativeStock` es la única fuente: el entorno (`LITE_MODE`) no participa en esta bandera. Sin migración de datos.
 
 ---
 
@@ -119,9 +127,9 @@ Router: `app/api/v1/app_settings/app_settings_router.py`
 | `GET` | `/api/v1/app-settings/current` | `AppSettingInDb` | Retorna la configuración activa actual desde el caché en memoria de `AppSettingsTool`. |
 | `GET` | `/api/v1/app-settings` | `ListResponse[AppSettingInDb]` | Lista todas las configuraciones registradas. |
 | `GET` | `/api/v1/app-settings/{id}` | `AppSettingInDb` | Consulta la configuración por identificador (ej. `"Default"`). Retorna 404 si no existe. |
-| `POST` | `/api/v1/app-settings` | `AppSettingInDb` | Crea un nuevo registro de configuración a partir de `CreateAppSetting`. |
-| `PATCH` | `/api/v1/app-settings/{id}` | `AppSettingInDb` | Actualiza parcialmente campos mediante `UpdateAppSetting`, sella `updatedAt` y refresca el caché de `AppSettingsTool`. |
-| `DELETE` | `/api/v1/app-settings/{id}` | `AppSettingInDb` | Elimina la configuración por `id` y refresca el caché. |
+| `POST` | `/api/v1/app-settings` | `AppSettingInDb` | Crea un nuevo registro de configuración a partir de `CreateAppSetting`, refresca el caché y sincroniza `allowNegativeStock` a `KardexConfig`. |
+| `PATCH` | `/api/v1/app-settings/{id}` | `AppSettingInDb` | Actualiza parcialmente campos mediante `UpdateAppSetting`, sella `updatedAt`, refresca el caché de `AppSettingsTool` y sincroniza `allowNegativeStock` a `KardexConfig`. |
+| `DELETE` | `/api/v1/app-settings/{id}` | `AppSettingInDb` | Elimina la configuración por `id`, refresca el caché y sincroniza `allowNegativeStock` a `KardexConfig`. |
 
 ---
 
@@ -175,6 +183,7 @@ Aplica al endpoint `POST /api/v1/orders/make-invoice/{order_id}`, usado tanto pa
 ## 7. Capa de políticas (`Policy Object`)
 
 - **`core/policies/app_settings/app_settings_policy.py`:** interpreta `AppSettingInDb | None` sin IO ni Mongo. Expone `converted_order_shift_policy`, `round_up_invoice_totals` y `allows_cancellations_outside_shift`.
+- **`core/policies/inventory/negative_stock_policy.py`:** `NegativeStockPolicy.allows_invoice_negative` interpreta `allowNegativeStock` sin IO; `app/core/runtime_flags.py` la usa para sincronizar `KardexConfig.letInvoiceWithNegative`.
 - **`core/policies/receipts/receipt_payment_policy.py`:** `ReceiptPaymentPolicy.evaluate(receipt)` devuelve `ReceiptPaymentDecision(allowed, reason)`; `validate_receipt_payment` queda como wrapper que lanza `InvalidOperation`.
 - **`core/policies/invoices/invoice_cancellation_policy.py`:** `InvoiceCancellationPolicy.header_decision`, `shift_decision`, `devolutions_decision` y `credit_notes_decision` evalúan la anulación de facturas sin IO. Las constantes `ACTIVE_DEVOLUTION_STATUSES` y `ACTIVE_CREDIT_NOTE_STATUSES` viven aquí.
 - **`core/policies/receipts/receipt_cancellation_policy.py`:** `ReceiptCancellationPolicy.header_decision`, `shift_decision` y `applied_invoice_decision` cubren anulación de recibos y facturas aplicadas.
