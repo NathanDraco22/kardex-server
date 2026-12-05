@@ -1417,3 +1417,23 @@ Exponer `GET /composite/users-cash-arqueo` para que el frontend cargue los resú
 8. **Sincronización `main` → `lite`:** backend compartido; `lite` hereda el endpoint con `git merge main`. No se agregaron índices.
 9. **Sin commit.** Cambios locales en la rama `main`.
 
+---
+
+## Fecha: 2026-12-05 — IDs fijos y escalas `pack` por defecto
+### Objetivo
+Estabilizar los IDs de las escalas de unidades sembradas y agregar una versión `pack` de cada empaque fraccionado para permitir facturar por unidad suelta.
+
+### Resumen de Implementación
+1. **IDs fijos:** nuevo `DEFAULT_UNIT_SCALE_IDS` en `create_default_unit_scales.py` con 26 IDs legibles (`UNIT_SCALE_LIBRA`, `UNIT_SCALE_CAJA_X12_UNIDAD`, etc.), exportado desde `kardex.core.default_values`.
+2. **Backfill:** `UnitScalesCollection.sync_unit_scale_id_by_name` fija el id de las semillas existentes por nombre, sin tocar `createdAt` ni el resto del documento. El seed ahora inserta por `id` con `create_unit_scale_if_absent_by_id` (`$setOnInsert`), por lo que un renombre del usuario ya no genera duplicados.
+3. **Escalas `pack`:** `build_pack_scale` genera las 9 variantes (`Caja x10/x12/x20/x24/x30/x50/x60/x100` y `Docena`) con base `Unidad`, media parte cuando aplica y empaque completo. `defaultUnitIndex = 0` para que el POS facture por unidad primero; `wholesaleUnitIndex` apunta al empaque completo; `showBasicUnit = True` y `priceUnitFactor = 1`.
+4. **Tests:** nuevo `test/test_default_unit_scales.py` valida cobertura y unicidad de IDs, forma de las escalas `pack`, `defaultUnitIndex = 0` e IDs de las variantes `fractionPack`.
+5. **Documentación:** `wiki/modules/unit_scales.md` actualizado con las escalas continuas completas, la tabla `pack`, los IDs fijos y los nuevos métodos de colección.
+6. **Sin cambios de frontend:** la paridad del generador `UnitScalePresets.buildPack` (`defaultUnitIndex = 0`) queda pendiente en el subproyecto `kardex_app_front` para una sesión separada.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+### Pendiente
+- El backfill de IDs por `name` es temporal. Se cambiará a un flujo solo por
+  `id` cuando todas las instancias de producción ya tengan los IDs fijos
+  aplicados; entonces se eliminará `sync_unit_scale_id_by_name`.
+
