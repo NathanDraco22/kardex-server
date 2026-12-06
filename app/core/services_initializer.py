@@ -1,3 +1,4 @@
+from core.runtime_flags import sync_negative_stock_flag
 from kardex.services_initializer import init_business_services
 from kardex.core.default_values.create_default_roles import create_default_roles
 from kardex.core.default_values.create_default_expense_categories import (
@@ -30,4 +31,5 @@ async def init_services() -> None:
     await create_root_user()
     await BranchesTool().refresh_current_branches()
     await UsersTool().refresh_inactive_users()
-    await AppSettingsTool().refresh_current_app_settings()
+    settings = await AppSettingsTool().refresh_current_app_settings()
+    sync_negative_stock_flag(settings)

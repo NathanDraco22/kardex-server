@@ -1,5 +1,30 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-05 (`allowNegativeStock` de AppSettings como única fuente)
+### Objetivo
+Convertir `AppSettings.allowNegativeStock` en la única fuente de verdad para permitir stock negativo en facturas, sin alterar el flujo actual de facturación: la salida sigue leyendo `KardexConfig.letInvoiceWithNegative`, pero ese valor ahora se sincroniza desde AppSettings al arrancar y tras cada POST/PATCH/DELETE de app-settings. **Se eliminó por completo el impacto de `LITE_MODE` y `LET_NEGATIVE` sobre los negativos**; esta entrada supersede las menciones históricas de esta bitácora que decían que el entorno decidía el stock negativo.
+
+### Resumen Técnico
+- **`NegativeStockPolicy` (`core/policies/inventory/negative_stock_policy.py`):** policy pura; `settings=None` → `False`, en caso contrario `bool(settings.allowNegativeStock)`. Exportada en el barrel de `inventory` y en `core/policies/__init__.py`.
+- **`app/core/runtime_flags.py`:** `sync_negative_stock_flag(settings)` copia la decisión de la policy a `KardexConfig.letInvoiceWithNegative`.
+- **`AppSettingsTool.refresh_current_app_settings()`:** ahora devuelve el `AppSettingInDb` recargado (antes `None`), sin cambiar el cacheo.
+- **`app/core/services_initializer.py`:** al final del arranque captura el settings recargado y sincroniza la bandera. Es la única escritura durante el arranque.
+- **`app/app_lifespan.py`:** se eliminaron las asignaciones de `letInvoiceWithNegative` de las ramas `LITE_MODE` y se eliminó el bloque `LET_NEGATIVE`. `LITE_MODE` solo conserva `followTransaction` y `createFullProductProfile`.
+- **`app_settings_controller.py`:** POST, PATCH y DELETE refrescan el caché y ejecutan `sync_negative_stock_flag`; firmas y respuestas intactas.
+- **Sin cambios** en `process_invoice.py`, `inventory_batch_transformer.py` ni `kardex_config.py`. Órdenes, traslados, devoluciones, notas de crédito y ajustes conservan su comportamiento.
+- **Tests:** nuevos `test/test_negative_stock_policy.py`, `test/test_negative_stock_sync.py` y `test/test_lifespan_negative_env.py`; `test/test_policies_public_api.py` actualizado para el nuevo export.
+- **Riesgo aceptado (MEDIO):** un tenant Lite con `allowNegativeStock=false` persistido (default) deja de permitir negativos al desplegar; no hay migración, el admin debe activar el switch. Además, la sincronización es por proceso (in-memory), igual que `AppSettingsTool`; con `--workers N` un PATCH solo actualiza al worker que lo atendió.
+- **Observación (MEDIO):** si el refresh falla tras un POST ya persistido, la respuesta puede ser 500; mismo patrón preexistente en PATCH/DELETE. No se modificó para mantener el alcance mínimo.
+- **Observación (BAJO):** el test de regresión del lifespan parte de `letInvoiceWithNegative=False`; podría añadirse el caso complementario con valor inicial `True` para cubrir una futura asignación incondicional a `False`.
+
+### Verificación
+- Rama `main`; stash `allowNegativeStock AppSettings source + env cleanup` aplicado limpiamente.
+- `ruff check packages/kardex-business/src/kardex/ app/` + tests nuevos: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `PYTHONPATH=app python -c "import main; print('OK')"`: **OK**
+- Tests impactados: `42 passed` (lifespan + policies + sync + app-settings policy), `107 passed` (app-settings + facturación) y `111 passed` (cash movements, receipts, credit notes, devolutions). Sin fallos.
+- Regresión del lifespan comprobada contra el código anterior: el test falla con `HEAD` y pasa con el cambio.
+
 ## Fecha: 2026-12-04 (Script de sincronización de `ProductSaleProfiles` hacia `ORIGIN_BRANCH`)
 ### Objetivo
 Asegurar mediante un script CLI que todo producto que tenga un `ProductSaleProfile` en cualquier otra sucursal también exista en `ORIGIN_BRANCH`, respetando sin sobrescribir los perfiles que ya existan en `ORIGIN_BRANCH`.
@@ -1409,3 +1434,55 @@ Exponer `GET /composite/users-cash-arqueo` para que el frontend cargue los resú
 8. **Sincronización `main` → `lite`:** backend compartido; `lite` hereda el endpoint con `git merge main`. No se agregaron índices.
 9. **Sin commit.** Cambios locales en la rama `main`.
 
+---
+
+## Fecha: 2026-12-05 — IDs fijos y escalas `pack` por defecto
+### Objetivo
+Estabilizar los IDs de las escalas de unidades sembradas y agregar una versión `pack` de cada empaque fraccionado para permitir facturar por unidad suelta.
+
+### Resumen de Implementación
+1. **IDs fijos:** nuevo `DEFAULT_UNIT_SCALE_IDS` en `create_default_unit_scales.py` con 26 IDs legibles (`UNIT_SCALE_LIBRA`, `UNIT_SCALE_CAJA_X12_UNIDAD`, etc.), exportado desde `kardex.core.default_values`.
+2. **Backfill:** `UnitScalesCollection.sync_unit_scale_id_by_name` fija el id de las semillas existentes por nombre, sin tocar `createdAt` ni el resto del documento. El seed ahora inserta por `id` con `create_unit_scale_if_absent_by_id` (`$setOnInsert`), por lo que un renombre del usuario ya no genera duplicados.
+3. **Escalas `pack`:** `build_pack_scale` genera las 9 variantes (`Caja x10/x12/x20/x24/x30/x50/x60/x100` y `Docena`) con base `Unidad`, media parte cuando aplica y empaque completo. `defaultUnitIndex = 0` para que el POS facture por unidad primero; `wholesaleUnitIndex` apunta al empaque completo; `showBasicUnit = True` y `priceUnitFactor = 1`.
+4. **Tests:** nuevo `test/test_default_unit_scales.py` valida cobertura y unicidad de IDs, forma de las escalas `pack`, `defaultUnitIndex = 0` e IDs de las variantes `fractionPack`.
+5. **Documentación:** `wiki/modules/unit_scales.md` actualizado con las escalas continuas completas, la tabla `pack`, los IDs fijos y los nuevos métodos de colección.
+6. **Sin cambios de frontend:** la paridad del generador `UnitScalePresets.buildPack` (`defaultUnitIndex = 0`) queda pendiente en el subproyecto `kardex_app_front` para una sesión separada.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+### Pendiente
+- El backfill de IDs por `name` es temporal. Se cambiará a un flujo solo por
+  `id` cuando todas las instancias de producción ya tengan los IDs fijos
+  aplicados; entonces se eliminará `sync_unit_scale_id_by_name`.
+
+
+---
+
+## Fecha: 2026-12-06 - Segundo nombre de producto (name2)
+### Objetivo
+Agregar el atributo `name2` (segundo nombre / nombre alternativo, ej. "Nombre Quimico") al producto y su indexacion de texto, mas dos ajustes globales para controlar el campo en el frontend.
+
+### Resumen de Implementacion
+1. **Producto:** `BaseProduct.name2: str = ""` y `UpdateProduct.name2: str | None = None`. La persistencia existente (`model_dump()`) ya incluye el campo sin cambios en repos.
+2. **Indice de texto:** `desired_text_weights["name2"] = 8` y `("name2", "text")` en el `IndexModel`. No se tocaron los pesos existentes, no se agregaron prefijos/silabas ni `name2Boost`.
+3. **App settings:** `useProductName2: bool = False` y `productName2Label: str = "Nombre 2"` (max. 16, `BaseAppSetting`); equivalentes opcionales en `UpdateAppSetting`.
+4. **Alcance:** `name2` vive en `Products` y en el snapshot operativo de ventas en espera y borradores; no llega a documentos finales (facturas, entradas, salidas, traslados emitidos, PDFs, listados ni impresiones).
+5. **Tests:** nuevo `test/test_product_name2.py` (default, round-trip, PATCH parcial, limite 16 y peso 8 del indice). No se ejecutaron tests por indicacion.
+6. **Verificacion:** `ruff check` y `ty check` sin issues.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-12-06 - Saldo inicial en movimientos de caja y arqueos
+### Objetivo
+Soportar el nuevo concepto de movimiento de caja "Saldo Inicial": un movimiento `type == "in"` cuyo motivo normalizado (trim + colapso de espacios + minúsculas) sea `"saldo inicial"` se clasifica aparte para mostrarse en línea propia en arqueos, sin restarlo de las "Entradas de caja" ni romper la compatibilidad de los totales existentes.
+
+### Resumen de Implementacion
+1. **Totales (`core/shift_register/shift_totals.py`):** `ShiftTotals` agrega `initialBalanceTotal` e `initialBalanceCount` (tras `cashOutTotal`, antes de `expectedCash`). Nuevo helper puro `is_opening_balance_reason(reason)` y constante `OPENING_BALANCE_REASON = "saldo inicial"`.
+2. **Agregación (`cash_movement_totals_from_aggregation`):** ahora devuelve `(cashInTotal, cashOutTotal, initialBalanceTotal, initialBalanceCount)`. Acepta la forma nueva (`type` + `isOpeningBalance`) y la antigua (`_id` string o dict). `cashInTotal` sigue siendo inclusivo; el saldo inicial solo cuenta si el tipo es `in` y `isOpeningBalance` es `True`.
+3. **`compute_shift_totals`:** acepta `initial_balance_total`/`initial_balance_count` y solo los reporta; no los vuelve a sumar a `expectedCash` ni a `grandTotal` (ya vienen dentro de `cash_in_total`). `close_shift.py` adaptado al desempaquetado de 4 valores.
+4. **Mongo (`ShiftCashMovementsCollection`):** `get_type_totals_by_shift` y `get_type_totals_by_users_and_date` agregan `isOpeningBalance` (`$addFields`: type `in` AND `lower($trim($regexReplace($ifNull(reason, ""))))` == `"saldo inicial"`), agrupan por tipo + flag (+ `userId`) y proyectan campos planos.
+5. **Modelos:** `BaseShift` (ShiftInDb/ShiftPreview) y `ShiftArqueoTotals` agregan los mismos dos campos en el mismo orden relativo; el test de paridad sigue pasando. `UserCashArqueoSummaryResponse` también los expone.
+6. **Composite de usuarios:** el controller suma a `initialBalanceTotal`/`initialBalanceCount` las filas marcadas y mantiene `cashInMovementsTotal`/`cashInMovementsCount` inclusivos.
+7. **Tests:** `test/test_shifts.py` cubre normalización del motivo, clasificación por formas nueva/legacy, caso `out` con motivo "Saldo Inicial" que no clasifica y no doble conteo en totales; `test/test_composite_users_cash_arqueo.py` agrega filas con `isOpeningBalance` y verifica los campos nuevos conservando las expectativas inclusivas.
+8. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **711 passed**.
+9. **Sin commit.** Cambios locales en la rama `main`.

@@ -56,6 +56,8 @@ class BaseShift(BaseModel):
     # --- Consolidado de Movimientos Manuales de Caja ---
     cashInTotal: int = 0
     cashOutTotal: int = 0
+    initialBalanceTotal: int = 0
+    initialBalanceCount: int = 0
 
     # --- Totales Consolidados y Arqueo ---
     expectedCash: int = 0

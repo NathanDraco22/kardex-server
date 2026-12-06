@@ -153,7 +153,7 @@ flowchart LR
 - La factura descuenta stock vía `inventory_engine` y registra movimientos en `ProductTransactions`.
 - Si es a crédito, impacta `ClientTransactions` y el balance del cliente mediante `ClientFinanceEngine` (`kardex/core/finance/`).
 - `KardexConfig.followTransaction` decide si el flujo formal de kárdex está activo.
-- `KardexConfig.letInvoiceWithNegative` permite o bloquea facturar sin stock.
+- `KardexConfig.letInvoiceWithNegative` permite o bloquea facturar sin stock; se sincroniza desde `AppSettings.allowNegativeStock` (ver §8).
 
 ### 7.2 Notas de crédito
 
@@ -197,15 +197,14 @@ Detalle completo: [`modules/credit_notes.md`](./modules/credit_notes.md).
 
 ## 8. Modo Lite
 
-`LITE_MODE=true` (o `LET_NEGATIVE`) ajusta `KardexConfig`:
+`LITE_MODE=true` ajusta `KardexConfig`:
 
 | Bandera | `main` | `lite` |
 | :--- | :--- | :--- |
-| `letInvoiceWithNegative` | `false` | `true` |
 | `followTransaction` | `true` | `false` |
 | `createFullProductProfile` | `false` | `true` |
 
-Las variantes de dominio exclusivas de Lite viven en `kardex/lite/core/`. Al implementar algo en `main`, evalúa explícitamente si aplica a Lite.
+> **Stock negativo en facturación:** `LITE_MODE` no interviene en `letInvoiceWithNegative`. La única fuente es `AppSettings.allowNegativeStock`: al final del arranque, `sync_negative_stock_flag` la copia a `KardexConfig.letInvoiceWithNegative`, y la misma sincronización se repite en `POST`/`PATCH`/`DELETE` de `app_settings`. La facturación sigue leyendo `KardexConfig`. No hay variables de entorno que controlen esta bandera ni migración de datos.
 
 ---
 

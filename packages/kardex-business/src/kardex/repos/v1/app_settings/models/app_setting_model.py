@@ -91,6 +91,10 @@ class BaseAppSetting(BaseModel):
     useClientPreferredPrices: bool = True
     usePriceConditions: bool = False
     useExtraPrices: bool = False
+    useProductName2: bool = False
+    productName2Label: str = Field(
+        default="Nombre 2", min_length=1, max_length=16
+    )
     priceLabels: PriceLabelsSettings = Field(
         default_factory=PriceLabelsSettings
     )
@@ -144,6 +148,10 @@ class UpdateAppSetting(BaseModel):
     useClientPreferredPrices: bool | None = None
     usePriceConditions: bool | None = None
     useExtraPrices: bool | None = None
+    useProductName2: bool | None = None
+    productName2Label: str | None = Field(
+        default=None, min_length=1, max_length=16
+    )
     priceLabels: UpdatePriceLabelsSettings | None = None
     taxIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     taxName: str | None = Field(default=None, min_length=1, max_length=24)

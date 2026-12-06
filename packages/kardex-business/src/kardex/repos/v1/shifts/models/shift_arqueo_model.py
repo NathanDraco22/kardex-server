@@ -53,6 +53,8 @@ class ShiftArqueoTotals(BaseModel):
     creditNoteCount: int = 0
     cashInTotal: int = 0
     cashOutTotal: int = 0
+    initialBalanceTotal: int = 0
+    initialBalanceCount: int = 0
     expectedCash: int = 0
     totalTransfers: int = 0
     totalCardsAndOthers: int = 0

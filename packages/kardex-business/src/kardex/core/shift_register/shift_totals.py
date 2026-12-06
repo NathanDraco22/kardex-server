@@ -14,6 +14,8 @@ COLLECTION_DEVOLUTIONS = "devolutions"
 COLLECTION_CREDIT_NOTES = "credit_notes"
 COLLECTION_CASH_MOVEMENTS = "cash_movements"
 
+OPENING_BALANCE_REASON = "saldo inicial"
+
 TotalsSource = Literal["live", "stored"]
 
 
@@ -59,6 +61,8 @@ class ShiftTotals:
     creditNoteCount: int = 0
     cashInTotal: int = 0
     cashOutTotal: int = 0
+    initialBalanceTotal: int = 0
+    initialBalanceCount: int = 0
     expectedCash: int = 0
     totalTransfers: int = 0
     totalCardsAndOthers: int = 0
@@ -72,6 +76,20 @@ def _as_int(value: Any) -> int:
     if value is None:
         return 0
     return int(value)
+
+
+def is_opening_balance_reason(reason: str | None) -> bool:
+    """Clasifica un motivo de movimiento de caja como saldo inicial.
+
+    Normaliza con trim, colapso de espacios internos y minúsculas, de modo que
+    ``"  Saldo   Inicial "`` también se reconoce. Un motivo nulo o vacío nunca
+    cuenta como saldo inicial.
+    """
+    if reason is None:
+        return False
+
+    normalized = " ".join(reason.split()).lower()
+    return normalized == OPENING_BALANCE_REASON
 
 
 def resolve_totals_source(status: str | None) -> TotalsSource:
@@ -180,21 +198,54 @@ def credit_note_totals_from_aggregation(
     return status_totals_from_aggregation(rows, COUNTABLE_CREDIT_NOTE_STATUSES)
 
 
+def _cash_movement_row_type(row: Mapping[str, Any]) -> str | None:
+    movement_type = row.get("type")
+    if movement_type is None:
+        identifier = row.get("_id")
+        if isinstance(identifier, dict):
+            movement_type = identifier.get("type")
+        elif isinstance(identifier, str):
+            # Forma antigua: `_id` ya era el tipo agrupado ("in"/"out").
+            movement_type = identifier
+    return movement_type if isinstance(movement_type, str) else None
+
+
+def _row_is_opening_balance(row: Mapping[str, Any]) -> bool:
+    flag = row.get("isOpeningBalance")
+    if flag is None and isinstance(row.get("_id"), dict):
+        flag = row["_id"].get("isOpeningBalance")
+    return flag is True
+
+
 def cash_movement_totals_from_aggregation(
     rows: Iterable[Mapping[str, Any]],
-) -> tuple[int, int]:
-    """Devuelve (cashInTotal, cashOutTotal) a partir de filas agrupadas por `type`."""
+) -> tuple[int, int, int, int]:
+    """Devuelve (cashInTotal, cashOutTotal, initialBalanceTotal, initialBalanceCount).
+
+    Acepta filas con la forma nueva (``type`` + ``isOpeningBalance``) y la
+    antigua (``_id`` con el tipo). ``cashInTotal`` es inclusivo: el saldo
+    inicial suma dentro de las entradas, pero además se reporta por separado.
+    El saldo inicial solo cuenta si el movimiento es de tipo ``in`` y está
+    marcado con ``isOpeningBalance``.
+    """
     cash_in = 0
     cash_out = 0
+    initial_balance_total = 0
+    initial_balance_count = 0
 
     for row in rows:
         amount = _as_int(row.get("total"))
-        if row.get("_id") == "in":
+        movement_type = _cash_movement_row_type(row)
+
+        if movement_type == "in":
             cash_in += amount
-        elif row.get("_id") == "out":
+            if _row_is_opening_balance(row):
+                initial_balance_total += amount
+                initial_balance_count += _as_int(row.get("count"))
+        elif movement_type == "out":
             cash_out += amount
 
-    return cash_in, cash_out
+    return cash_in, cash_out, initial_balance_total, initial_balance_count
 
 
 def compute_shift_totals(
@@ -211,6 +262,8 @@ def compute_shift_totals(
     credit_note_count: int = 0,
     cash_in_total: int = 0,
     cash_out_total: int = 0,
+    initial_balance_total: int = 0,
+    initial_balance_count: int = 0,
 ) -> ShiftTotals:
     """Calcula el consolidado del turno a partir de importes ya agregados.
 
@@ -222,6 +275,9 @@ def compute_shift_totals(
     - Una factura a crédito no entra en efectivo; su cobro posterior entra como recibo.
     - Las facturas anuladas se reportan en `cancelledInvoice*` solo de forma informativa
       (ya están excluidas de `invoices`, por lo que no se restan doble).
+    - `cash_in_total` es inclusivo: incluye el saldo inicial. Por eso
+      `initial_balance_total`/`initial_balance_count` solo se reportan aparte
+      y no se suman de nuevo a `expectedCash` ni a `grandTotal`.
     """
     invoice_breakdown = invoices or PaymentBreakdown()
     cancelled_breakdown = cancelled_invoices or PaymentBreakdown()
@@ -307,6 +363,8 @@ def compute_shift_totals(
         creditNoteCount=credit_note_count,
         cashInTotal=cash_in_total,
         cashOutTotal=cash_out_total,
+        initialBalanceTotal=initial_balance_total,
+        initialBalanceCount=initial_balance_count,
         expectedCash=expected_cash,
         totalTransfers=total_transfers,
         totalCardsAndOthers=total_cards_and_others,

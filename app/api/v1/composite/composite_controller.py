@@ -51,6 +51,13 @@ def _row_payment_type(row: dict[str, Any]) -> str | None:
     return payment_type if isinstance(payment_type, str) else None
 
 
+def _row_is_opening_balance(row: dict[str, Any]) -> bool:
+    flag = row.get("isOpeningBalance")
+    if flag is None and isinstance(row.get("_id"), dict):
+        flag = row["_id"].get("isOpeningBalance")
+    return flag is True
+
+
 class CompositeController:
     def __init__(
         self,
@@ -193,6 +200,9 @@ class CompositeController:
             summary = summaries.get(_row_user_id(row) or "")
             if summary is None:
                 continue
+            if _row_is_opening_balance(row):
+                summary.initialBalanceTotal += _row_total(row)
+                summary.initialBalanceCount += _row_count(row)
             if _row_type(row) == "in":
                 summary.cashInMovementsTotal += _row_total(row)
                 summary.cashInMovementsCount += _row_count(row)

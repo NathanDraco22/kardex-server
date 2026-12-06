@@ -53,8 +53,8 @@ async def aggregate_shift_totals(shift_id: str, initial_cash: int) -> ShiftTotal
     credit_note_total, credit_note_count = credit_note_totals_from_aggregation(
         credit_note_rows
     )
-    cash_in_total, cash_out_total = cash_movement_totals_from_aggregation(
-        movement_rows
+    cash_in_total, cash_out_total, initial_balance_total, initial_balance_count = (
+        cash_movement_totals_from_aggregation(movement_rows)
     )
 
     return compute_shift_totals(
@@ -70,6 +70,8 @@ async def aggregate_shift_totals(shift_id: str, initial_cash: int) -> ShiftTotal
         credit_note_count=credit_note_count,
         cash_in_total=cash_in_total,
         cash_out_total=cash_out_total,
+        initial_balance_total=initial_balance_total,
+        initial_balance_count=initial_balance_count,
     )
 
 

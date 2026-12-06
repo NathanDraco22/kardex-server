@@ -35,6 +35,8 @@ class UserCashArqueoSummaryResponse(BaseModel):
     cashInMovementsCount: int = 0
     cashOutMovementsTotal: int = 0
     cashOutMovementsCount: int = 0
+    initialBalanceTotal: int = 0
+    initialBalanceCount: int = 0
     devolutionTotal: int = 0
     devolutionCount: int = 0
     creditNoteTotal: int = 0

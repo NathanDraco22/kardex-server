@@ -4,6 +4,7 @@ from .cash_movements import CashMovementPolicy
 from .credit_notes import CreditNotePolicy
 from .devolutions import DevolutionPolicy
 from .inventory import (
+    NegativeStockPolicy,
     PurchaseEntryFeaturePolicy,
     PurchaseEntryLineCalculation,
     PurchaseEntryPricingPolicy,
@@ -26,6 +27,7 @@ __all__ = [
     "DevolutionPolicy",
     "InvoiceCancellationPolicy",
     "InvoiceRoundingPolicy",
+    "NegativeStockPolicy",
     "PolicyDecision",
     "PurchaseEntryFeaturePolicy",
     "PurchaseEntryLineCalculation",

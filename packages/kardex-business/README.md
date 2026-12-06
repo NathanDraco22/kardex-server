@@ -159,7 +159,7 @@ class MongoService:
 |---|---|
 | `followTransaction` | When True, direct stock adjustments raise `DirectStockAdjustmentBlocked` |
 | `createFullProductProfile` | When True, product creation also creates accounts + sale profiles in all branches (MongoDB transaction) |
-| `letInvoiceWithNegative` | Whether to allow invoices when stock goes negative |
+| `letInvoiceWithNegative` | Whether to allow invoices when stock goes negative. Synced at startup and on app-settings writes from `AppSettings.allowNegativeStock`, which is the source of truth in runtime. |
 
 **`KardexContext`**: `contextvars.ContextVar` providing per-request `businessNickname` and `branchId`.
 
