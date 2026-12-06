@@ -15,12 +15,18 @@ EXPECTED_MODULES = {
     ),
     "CreditNotePolicy": "kardex.core.policies.credit_notes.credit_note_policy",
     "DevolutionPolicy": "kardex.core.policies.devolutions.devolution_policy",
+    "FiscalCountryEnum": "kardex.core.policies.fiscal.fiscal_policy",
+    "FiscalInvoiceTemplatePolicy": "kardex.core.policies.fiscal.fiscal_policy",
+    "FiscalPolicy": "kardex.core.policies.fiscal.fiscal_policy",
+    "FiscalRegimeEnum": "kardex.core.policies.fiscal.fiscal_policy",
     "InvoiceCancellationPolicy": (
         "kardex.core.policies.invoices.invoice_cancellation_policy"
     ),
     "InvoiceRoundingPolicy": (
         "kardex.core.policies.invoices.invoice_rounding_policy"
     ),
+    "InvoiceTemplateDecision": "kardex.core.policies.fiscal.fiscal_policy",
+    "InvoiceTemplateKind": "kardex.core.policies.fiscal.fiscal_policy",
     "NegativeStockPolicy": (
         "kardex.core.policies.inventory.negative_stock_policy"
     ),

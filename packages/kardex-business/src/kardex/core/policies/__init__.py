@@ -3,6 +3,14 @@ from .app_settings import AppSettingsPolicy, ConvertedOrderShiftPolicy
 from .cash_movements import CashMovementPolicy
 from .credit_notes import CreditNotePolicy
 from .devolutions import DevolutionPolicy
+from .fiscal import (
+    FiscalCountryEnum,
+    FiscalInvoiceTemplatePolicy,
+    FiscalPolicy,
+    FiscalRegimeEnum,
+    InvoiceTemplateDecision,
+    InvoiceTemplateKind,
+)
 from .inventory import (
     NegativeStockPolicy,
     PurchaseEntryFeaturePolicy,
@@ -25,8 +33,14 @@ __all__ = [
     "ConvertedOrderShiftPolicy",
     "CreditNotePolicy",
     "DevolutionPolicy",
+    "FiscalCountryEnum",
+    "FiscalInvoiceTemplatePolicy",
+    "FiscalPolicy",
+    "FiscalRegimeEnum",
     "InvoiceCancellationPolicy",
     "InvoiceRoundingPolicy",
+    "InvoiceTemplateDecision",
+    "InvoiceTemplateKind",
     "NegativeStockPolicy",
     "PolicyDecision",
     "PurchaseEntryFeaturePolicy",

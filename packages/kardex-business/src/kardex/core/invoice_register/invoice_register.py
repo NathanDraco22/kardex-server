@@ -13,6 +13,7 @@ from pymongo.errors import OperationFailure
 
 
 from kardex.core.default_values import SALE_CLIENT_ID
+from kardex.core.fiscal import resolve_fiscal_provider
 from kardex.core.policies import AppSettingsPolicy
 from kardex.core.shift_register.validate_shift_link import validate_shift_link
 from kardex.tools import InsufficientBalanceError, DocumentAlreadyExists, BranchNotFound, InvalidOperation
@@ -52,12 +53,18 @@ class InvoiceRegister:
         await self._validate_document(create_invoice)
 
         settings = await self.app_settings_tool.get_current_app_settings()
-        round_up = AppSettingsPolicy(settings).round_up_invoice_totals
+        policy = AppSettingsPolicy(settings)
+        round_up = policy.round_up_invoice_totals
+        fiscal_provider = resolve_fiscal_provider(policy.fiscal_policy)
 
         max_retries = 3
         for _ in range(max_retries):
             try:
-                return await process_function(create_invoice, round_up=round_up)
+                return await process_function(
+                    create_invoice,
+                    round_up=round_up,
+                    fiscal_provider=fiscal_provider,
+                )
             except InsufficientBalanceError as e:
                 raise InsufficientBalanceError(f"INSUFFICIENT_STOCK: {e}")
             except OperationFailure as _:

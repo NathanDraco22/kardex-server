@@ -11,6 +11,7 @@ from kardex.repos.v1.common.models import (
     OrderInfo,
     PaymentDetail,
     MixedPaymentPart,
+    InvoiceFiscalData,
     validate_sale_item_tracking,
 )
 
@@ -46,6 +47,7 @@ class BaseInvoice(BaseModel):
     cancelledBy: UserInfo | None = None
     cancellationReason: str | None = None
     cancellationRequestId: str | None = None
+    fiscalData: InvoiceFiscalData | None = None
 
     @property
     def itemsSubTotal(self) -> int:
