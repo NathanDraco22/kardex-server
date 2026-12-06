@@ -4,6 +4,34 @@ from pymongo import IndexModel, ReturnDocument
 
 from kardex.services import BaseMongoCollection
 
+OPENING_BALANCE_REASON = "saldo inicial"
+
+
+def _opening_balance_expression() -> dict[str, Any]:
+    """Expresión Mongo equivalente a `is_opening_balance_reason`.
+
+    Normaliza `reason` con `$ifNull`, colapsa espacios internos con
+    `$regexReplace`, recorta extremos con `$trim` y compara en minúsculas.
+    """
+    normalized_reason = {
+        "$trim": {
+            "input": {
+                "$regexReplace": {
+                    "input": {"$ifNull": ["$reason", ""]},
+                    "regex": r"\s+",
+                    "replacement": " ",
+                }
+            }
+        }
+    }
+
+    return {
+        "$and": [
+            {"$eq": ["$type", "in"]},
+            {"$eq": [{"$toLower": normalized_reason}, OPENING_BALANCE_REASON]},
+        ]
+    }
+
 
 class ShiftCashMovementsCollection(BaseMongoCollection):
     collection_name = "ShiftCashMovements"
@@ -79,11 +107,13 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
                     "isDeleted": {"$ne": True},
                 }
             },
+            {"$addFields": {"isOpeningBalance": _opening_balance_expression()}},
             {
                 "$group": {
                     "_id": {
                         "userId": "$createdBy.id",
                         "type": "$type",
+                        "isOpeningBalance": "$isOpeningBalance",
                     },
                     "total": {"$sum": "$amount"},
                     "count": {"$sum": 1},
@@ -94,6 +124,7 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
                     "_id": 0,
                     "userId": "$_id.userId",
                     "type": "$_id.type",
+                    "isOpeningBalance": "$_id.isOpeningBalance",
                     "total": 1,
                     "count": 1,
                 }
@@ -151,11 +182,24 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
 
         pipeline = [
             {"$match": {"shiftId": shift_id, "isDeleted": {"$ne": True}}},
+            {"$addFields": {"isOpeningBalance": _opening_balance_expression()}},
             {
                 "$group": {
-                    "_id": "$type",
+                    "_id": {
+                        "type": "$type",
+                        "isOpeningBalance": "$isOpeningBalance",
+                    },
                     "total": {"$sum": "$amount"},
                     "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "type": "$_id.type",
+                    "isOpeningBalance": "$_id.isOpeningBalance",
+                    "total": 1,
+                    "count": 1,
                 }
             },
         ]

@@ -781,6 +781,7 @@ class ProductsCollection(BaseMongoCollection):
         text_index_name = "TextSearchIndex"
         desired_text_weights = {
             "name": 7,
+            "name2": 8,
             "code": 3,
             "altCode": 3,
             "brandName": 10,
@@ -811,6 +812,7 @@ class ProductsCollection(BaseMongoCollection):
                 IndexModel(
                     [
                         ("name", "text"),
+                        ("name2", "text"),
                         ("code", "text"),
                         ("altCode", "text"),
                         ("brandName", "text"),

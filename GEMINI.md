@@ -1437,3 +1437,35 @@ Estabilizar los IDs de las escalas de unidades sembradas y agregar una versión 
   `id` cuando todas las instancias de producción ya tengan los IDs fijos
   aplicados; entonces se eliminará `sync_unit_scale_id_by_name`.
 
+
+---
+
+## Fecha: 2026-12-06 - Segundo nombre de producto (name2)
+### Objetivo
+Agregar el atributo `name2` (segundo nombre / nombre alternativo, ej. "Nombre Quimico") al producto y su indexacion de texto, mas dos ajustes globales para controlar el campo en el frontend.
+
+### Resumen de Implementacion
+1. **Producto:** `BaseProduct.name2: str = ""` y `UpdateProduct.name2: str | None = None`. La persistencia existente (`model_dump()`) ya incluye el campo sin cambios en repos.
+2. **Indice de texto:** `desired_text_weights["name2"] = 8` y `("name2", "text")` en el `IndexModel`. No se tocaron los pesos existentes, no se agregaron prefijos/silabas ni `name2Boost`.
+3. **App settings:** `useProductName2: bool = False` y `productName2Label: str = "Nombre 2"` (max. 16, `BaseAppSetting`); equivalentes opcionales en `UpdateAppSetting`.
+4. **Alcance:** `name2` vive en `Products` y en el snapshot operativo de ventas en espera y borradores; no llega a documentos finales (facturas, entradas, salidas, traslados emitidos, PDFs, listados ni impresiones).
+5. **Tests:** nuevo `test/test_product_name2.py` (default, round-trip, PATCH parcial, limite 16 y peso 8 del indice). No se ejecutaron tests por indicacion.
+6. **Verificacion:** `ruff check` y `ty check` sin issues.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-12-06 - Saldo inicial en movimientos de caja y arqueos
+### Objetivo
+Soportar el nuevo concepto de movimiento de caja "Saldo Inicial": un movimiento `type == "in"` cuyo motivo normalizado (trim + colapso de espacios + minúsculas) sea `"saldo inicial"` se clasifica aparte para mostrarse en línea propia en arqueos, sin restarlo de las "Entradas de caja" ni romper la compatibilidad de los totales existentes.
+
+### Resumen de Implementacion
+1. **Totales (`core/shift_register/shift_totals.py`):** `ShiftTotals` agrega `initialBalanceTotal` e `initialBalanceCount` (tras `cashOutTotal`, antes de `expectedCash`). Nuevo helper puro `is_opening_balance_reason(reason)` y constante `OPENING_BALANCE_REASON = "saldo inicial"`.
+2. **Agregación (`cash_movement_totals_from_aggregation`):** ahora devuelve `(cashInTotal, cashOutTotal, initialBalanceTotal, initialBalanceCount)`. Acepta la forma nueva (`type` + `isOpeningBalance`) y la antigua (`_id` string o dict). `cashInTotal` sigue siendo inclusivo; el saldo inicial solo cuenta si el tipo es `in` y `isOpeningBalance` es `True`.
+3. **`compute_shift_totals`:** acepta `initial_balance_total`/`initial_balance_count` y solo los reporta; no los vuelve a sumar a `expectedCash` ni a `grandTotal` (ya vienen dentro de `cash_in_total`). `close_shift.py` adaptado al desempaquetado de 4 valores.
+4. **Mongo (`ShiftCashMovementsCollection`):** `get_type_totals_by_shift` y `get_type_totals_by_users_and_date` agregan `isOpeningBalance` (`$addFields`: type `in` AND `lower($trim($regexReplace($ifNull(reason, ""))))` == `"saldo inicial"`), agrupan por tipo + flag (+ `userId`) y proyectan campos planos.
+5. **Modelos:** `BaseShift` (ShiftInDb/ShiftPreview) y `ShiftArqueoTotals` agregan los mismos dos campos en el mismo orden relativo; el test de paridad sigue pasando. `UserCashArqueoSummaryResponse` también los expone.
+6. **Composite de usuarios:** el controller suma a `initialBalanceTotal`/`initialBalanceCount` las filas marcadas y mantiene `cashInMovementsTotal`/`cashInMovementsCount` inclusivos.
+7. **Tests:** `test/test_shifts.py` cubre normalización del motivo, clasificación por formas nueva/legacy, caso `out` con motivo "Saldo Inicial" que no clasifica y no doble conteo en totales; `test/test_composite_users_cash_arqueo.py` agrega filas con `isOpeningBalance` y verifica los campos nuevos conservando las expectativas inclusivas.
+8. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **711 passed**.
+9. **Sin commit.** Cambios locales en la rama `main`.

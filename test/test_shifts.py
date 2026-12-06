@@ -13,6 +13,7 @@ from kardex.core.shift_register.shift_totals import (
     compute_shift_totals,
     devolution_totals_from_aggregation,
     is_document_counted,
+    is_opening_balance_reason,
     payment_breakdown_from_aggregation,
     resolve_totals_source,
     totals_from_shift_document,
@@ -143,10 +144,79 @@ def test_cash_movement_totals() -> None:
         {"_id": "out", "total": 3_500, "count": 1},
     ]
 
-    cash_in, cash_out = cash_movement_totals_from_aggregation(rows)
+    cash_in, cash_out, initial_balance_total, initial_balance_count = (
+        cash_movement_totals_from_aggregation(rows)
+    )
 
     assert cash_in == 8_000
     assert cash_out == 3_500
+    assert initial_balance_total == 0
+    assert initial_balance_count == 0
+
+
+def test_cash_movement_totals_separates_opening_balance() -> None:
+    rows = [
+        {"type": "in", "isOpeningBalance": False, "total": 8_000, "count": 2},
+        {"type": "in", "isOpeningBalance": True, "total": 20_000, "count": 1},
+        # Un movimiento de salida nunca es saldo inicial, aunque llegue marcado.
+        {"type": "out", "isOpeningBalance": True, "total": 3_500, "count": 1},
+    ]
+
+    cash_in, cash_out, initial_balance_total, initial_balance_count = (
+        cash_movement_totals_from_aggregation(rows)
+    )
+
+    assert cash_in == 28_000
+    assert cash_out == 3_500
+    assert initial_balance_total == 20_000
+    assert initial_balance_count == 1
+
+
+def test_cash_movement_totals_accepts_legacy_grouped_id() -> None:
+    rows = [
+        {
+            "_id": {"type": "in", "isOpeningBalance": True},
+            "total": 15_000,
+            "count": 1,
+        },
+        {"_id": {"type": "in", "isOpeningBalance": False}, "total": 1_000, "count": 1},
+    ]
+
+    cash_in, cash_out, initial_balance_total, initial_balance_count = (
+        cash_movement_totals_from_aggregation(rows)
+    )
+
+    assert cash_in == 16_000
+    assert cash_out == 0
+    assert initial_balance_total == 15_000
+    assert initial_balance_count == 1
+
+
+def test_is_opening_balance_reason_normalizes() -> None:
+    assert is_opening_balance_reason("Saldo Inicial")
+    assert is_opening_balance_reason("  saldo   inicial  ")
+    assert is_opening_balance_reason("SALDO\tINICIAL")
+
+    assert not is_opening_balance_reason("Saldo")
+    assert not is_opening_balance_reason("Saldo inicial de caja")
+    assert not is_opening_balance_reason("")
+    assert not is_opening_balance_reason("   ")
+    assert not is_opening_balance_reason(None)
+
+
+def test_initial_balance_is_included_in_totals_without_double_counting() -> None:
+    totals = compute_shift_totals(
+        initial_cash=0,
+        cash_in_total=25_000,
+        initial_balance_total=20_000,
+        initial_balance_count=1,
+    )
+
+    assert totals.cashInTotal == 25_000
+    assert totals.initialBalanceTotal == 20_000
+    assert totals.initialBalanceCount == 1
+    assert totals.expectedCash == 25_000
+    assert totals.grandTotal == 25_000
 
 
 def test_totals_from_shift_document_roundtrip() -> None:
@@ -162,11 +232,15 @@ def test_totals_from_shift_document_roundtrip() -> None:
         credit_note_count=1,
         cash_in_total=1_000,
         cash_out_total=300,
+        initial_balance_total=800,
+        initial_balance_count=1,
     )
 
     restored = totals_from_shift_document({"id": "shift-1", **totals.to_dict()})
 
     assert restored == totals
+    assert restored.initialBalanceTotal == 800
+    assert restored.initialBalanceCount == 1
 
 
 def test_totals_from_shift_document_defaults_to_zero() -> None:

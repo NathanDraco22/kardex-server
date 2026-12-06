@@ -32,6 +32,7 @@ def _normalize_price_conditions(
 
 class BaseProduct(BaseModel):
     name: str
+    name2: str = ""
     description: str | None = None
     code: str = ""
     altCode: str = ""
@@ -95,6 +96,7 @@ class CreateProduct(BaseProduct):
 
 class UpdateProduct(BaseModel):
     name: str | None = None
+    name2: str | None = None
     code: str | None = None
     altCode: str | None = None
     description: str | None = None
