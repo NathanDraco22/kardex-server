@@ -26,6 +26,9 @@ from .expense_categories.expense_categories_router import expense_categories_rou
 from .expenses.expenses_router import expenses_router
 from .expiration_logs.expiration_logs_router import expiration_logs_router
 from .exports.exports_router import exports_router
+from .fiscal_authorizations.fiscal_authorizations_router import (
+    fiscal_authorizations_router,
+)
 from .hold_sales.hold_sales_router import hold_sales_router
 from .imports.imports_router import imports_router
 from .integrations.integrations_router import integrations_router
@@ -86,6 +89,9 @@ router_v1.include_router(expense_categories_router, prefix='/expense-categories'
 router_v1.include_router(expenses_router, prefix="/expenses")
 router_v1.include_router(expiration_logs_router, prefix="/expiration-logs")
 router_v1.include_router(exports_router, prefix="/exports")
+router_v1.include_router(
+    fiscal_authorizations_router, prefix="/fiscal/honduras/authorizations"
+)
 router_v1.include_router(hold_sales_router, prefix='/hold-sales')
 router_v1.include_router(imports_router, prefix='/imports')
 router_v1.include_router(integrations_router, prefix="/integrations")

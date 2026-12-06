@@ -19,6 +19,17 @@ EXPECTED_MODULES = {
     "FiscalInvoiceTemplatePolicy": "kardex.core.policies.fiscal.fiscal_policy",
     "FiscalPolicy": "kardex.core.policies.fiscal.fiscal_policy",
     "FiscalRegimeEnum": "kardex.core.policies.fiscal.fiscal_policy",
+    "HondurasClientFiscalProps": (
+        "kardex.core.policies.fiscal.honduras_sar_models"
+    ),
+    "HondurasEmisorProps": "kardex.core.policies.fiscal.honduras_sar_models",
+    "HondurasSarProps": "kardex.core.policies.fiscal.honduras_sar_models",
+    "HondurasSarTaxPolicy": (
+        "kardex.core.policies.fiscal.honduras_sar_tax_policy"
+    ),
+    "HondurasSarValidationPolicy": (
+        "kardex.core.policies.fiscal.honduras_sar_validation_policy"
+    ),
     "InvoiceCancellationPolicy": (
         "kardex.core.policies.invoices.invoice_cancellation_policy"
     ),
@@ -55,12 +66,26 @@ EXPECTED_MODULES = {
     "ReceiptPaymentPolicy": (
         "kardex.core.policies.receipts.receipt_payment_policy"
     ),
+    "format_honduras_fiscal_number": (
+        "kardex.core.policies.fiscal.honduras_sar_models"
+    ),
+    "round_half_up": "kardex.core.policies.fiscal.honduras_sar_tax_policy",
+}
+
+EXPECTED_CONSTANTS_AND_ALIASES = {
+    "FINAL_CONSUMER_ID_THRESHOLD_CENTS",
+    "HondurasBuyerIdType",
+    "HondurasBuyerType",
+    "HondurasDocumentType",
 }
 
 
 def test_public_api_exports_all_policies_and_decisions():
-    assert set(policies.__all__) == set(EXPECTED_MODULES)
+    assert set(policies.__all__) == set(EXPECTED_MODULES) | EXPECTED_CONSTANTS_AND_ALIASES
 
     for name, module in EXPECTED_MODULES.items():
         exported = getattr(policies, name)
         assert exported.__module__ == module
+
+    for name in EXPECTED_CONSTANTS_AND_ALIASES:
+        assert hasattr(policies, name)

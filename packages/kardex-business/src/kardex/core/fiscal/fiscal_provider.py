@@ -44,5 +44,13 @@ class NoOpFiscalProvider:
 
 def resolve_fiscal_provider(fiscal_policy: FiscalPolicy) -> FiscalProvider:
     """Resuelve el proveedor fiscal según la política configurada."""
-    _ = fiscal_policy
+    from kardex.core.policies.fiscal import FiscalRegimeEnum
+
+    from .honduras_sar_provider import HondurasSarProvider
+
+    if (
+        fiscal_policy.is_fiscal_enabled
+        and fiscal_policy.regime == FiscalRegimeEnum.HONDURAS_SAR
+    ):
+        return HondurasSarProvider(fiscal_policy)
     return NoOpFiscalProvider()
