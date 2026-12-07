@@ -24,17 +24,27 @@ MATTERMOST_DEFAULTS = {
     "reportId": "",
     "adjustmentId": "",
 }
+DISCORD_DEFAULTS = {
+    "isActive": False,
+    "reportWebhookUrl": "",
+    "adjustmentWebhookUrl": "",
+}
+DISCORD_REPORT = "https://discord.com/api/webhooks/123/report-token"
+DISCORD_ADJUST = "https://discord.com/api/webhooks/456/adjust-token"
 
 
-def _integration(**mattermost: Any) -> IntegrationInDb:
-    return IntegrationInDb.model_validate(
-        {
-            "id": "Default",
-            "createdAt": 1_700_000_000_000,
-            "telegram": {"isActive": True, "reportId": "tg"},
-            "mattermost": mattermost,
-        }
-    )
+def _integration(
+    discord: dict | None = None, **mattermost: Any
+) -> IntegrationInDb:
+    document: dict = {
+        "id": "Default",
+        "createdAt": 1_700_000_000_000,
+        "telegram": {"isActive": True, "reportId": "tg"},
+        "mattermost": mattermost,
+    }
+    if discord is not None:
+        document["discord"] = discord
+    return IntegrationInDb.model_validate(document)
 
 
 def _repo() -> MagicMock:
@@ -98,6 +108,11 @@ def test_router_declares_settings_access_dependency() -> None:
     for route in routes:
         assert require_settings_access in _dependency_calls(route.dependant)
 
+    discord_test_routes = [
+        route for route in routes if route.path.endswith("/discord/test")
+    ]
+    assert len(discord_test_routes) == 1
+
 
 def test_request_without_auth_returns_401() -> None:
     # Sin override no se toca la BD: auth_middleware falla antes del lookup.
@@ -128,6 +143,21 @@ def test_get_all_returns_mattermost_defaults(monkeypatch) -> None:
     body = response.json()
     assert body["count"] == 1
     assert body["data"][0]["mattermost"] == MATTERMOST_DEFAULTS
+
+
+def test_get_all_returns_discord_defaults(monkeypatch) -> None:
+    repo = _repo()
+    repo.get_all_integrations.return_value = [
+        IntegrationInDb.model_validate(
+            {"id": "Default", "createdAt": 1_700_000_000_000}
+        )
+    ]
+    client = _client(monkeypatch, repo)
+
+    response = client.get(INTEGRATIONS_URL)
+
+    assert response.status_code == 200
+    assert response.json()["data"][0]["discord"] == DISCORD_DEFAULTS
 
 
 def test_patch_accepts_mattermost_and_returns_updated_model(
@@ -186,6 +216,94 @@ def test_patch_without_changes_returns_404(monkeypatch) -> None:
 
     assert response.status_code == 404
     refresh.refresh_current_integration.assert_not_awaited()
+
+
+def test_patch_accepts_discord_and_returns_updated_model(monkeypatch) -> None:
+    repo = _repo()
+    repo.update_integration_by_id.return_value = _integration(
+        discord={
+            "isActive": True,
+            "reportWebhookUrl": DISCORD_REPORT,
+            "adjustmentWebhookUrl": DISCORD_ADJUST,
+        }
+    )
+    refresh = _refresh_tool()
+    monkeypatch.setattr(controller_module, "IntegrationTool", lambda: refresh)
+    client = _client(monkeypatch, repo)
+
+    response = client.patch(
+        f"{INTEGRATIONS_URL}/Default",
+        json={
+            "discord": {
+                "isActive": True,
+                "reportWebhookUrl": f"  {DISCORD_REPORT}  ",
+                "adjustmentWebhookUrl": DISCORD_ADJUST,
+            }
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["discord"]["isActive"] is True
+    assert body["discord"]["reportWebhookUrl"] == DISCORD_REPORT
+    assert body["discord"]["adjustmentWebhookUrl"] == DISCORD_ADJUST
+
+    repo.update_integration_by_id.assert_awaited_once()
+    _, sent_body = repo.update_integration_by_id.await_args.args
+    assert sent_body.discord.reportWebhookUrl == DISCORD_REPORT
+    assert sent_body.discord.adjustmentWebhookUrl == DISCORD_ADJUST
+    assert sent_body.telegram is None
+    assert sent_body.mattermost is None
+    refresh.refresh_current_integration.assert_awaited_once()
+
+
+def test_patch_with_invalid_discord_webhook_returns_422(monkeypatch) -> None:
+    repo = _repo()
+    client = _client(monkeypatch, repo)
+
+    response = client.patch(
+        f"{INTEGRATIONS_URL}/Default",
+        json={
+            "discord": {
+                "isActive": True,
+                "reportWebhookUrl": "http://evil.com/api/webhooks/1/token",
+            }
+        },
+    )
+
+    assert response.status_code == 422
+    repo.update_integration_by_id.assert_not_awaited()
+
+
+def test_patch_discord_webhook_with_unofficial_host_returns_422(
+    monkeypatch,
+) -> None:
+    repo = _repo()
+    client = _client(monkeypatch, repo)
+
+    response = client.patch(
+        f"{INTEGRATIONS_URL}/Default",
+        json={
+            "discord": {
+                "reportWebhookUrl": "https://discord.com.evil.com/api/webhooks/1/x",
+            }
+        },
+    )
+
+    assert response.status_code == 422
+    repo.update_integration_by_id.assert_not_awaited()
+
+
+def test_post_discord_test_returns_ok(monkeypatch) -> None:
+    notifier = SimpleNamespace(notify_test_message=AsyncMock())
+    monkeypatch.setattr(controller_module, "AppNotifier", lambda: notifier)
+    client = _client(monkeypatch, _repo())
+
+    response = client.post(f"{INTEGRATIONS_URL}/discord/test")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    notifier.notify_test_message.assert_awaited_once_with("discord")
 
 
 def test_post_mattermost_test_returns_ok(monkeypatch) -> None:

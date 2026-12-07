@@ -40,3 +40,9 @@ async def telegrand_test() -> dict:
 async def mattermost_test() -> dict:
     await integrations_controller.send_mattermost_test_message()
     return {"status": "ok"}
+
+
+@integrations_router.post("/discord/test")
+async def discord_test() -> dict:
+    await integrations_controller.send_discord_test_message()
+    return {"status": "ok"}

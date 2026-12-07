@@ -19,6 +19,34 @@ Resolver el error 500 (`pymongo.errors.OperationFailure: Unrecognized expression
 - `import main`: OK.
 - `pytest test/test_shifts.py test/test_composite_users_cash_arqueo.py -q`: `24 passed in 2.60s`.
 
+## Fecha: 2026-12-07 (Integración Discord por webhook como proveedor de notificaciones)
+### Objetivo
+Agregar Discord como tercera integración de notificaciones, independiente de Telegram y Mattermost, con la misma lógica de reportes diarios/ejecutivos y ajustes de inventario. Discord usa **webhooks** (no bot ni token de entorno): uno para reportes y otro para ajustes, configurables desde la pantalla de Integraciones y persistidos en el documento `Integrations`.
+
+### Resumen Técnico
+- **Modelo de dominio** (`kardex/repos/v1/integrations/models/integration_model.py`): nuevo `DiscordIntegration` (`isActive`, `reportWebhookUrl`, `adjustmentWebhookUrl`) con `field_validator` compartido `_normalize_discord_webhook`. `BaseIntegration` agrega `discord` con `Field(default_factory=DiscordIntegration)` y `UpdateIntegration` lo expone opcional. Telegram y Mattermost no se tocaron.
+- **Validación de webhooks:** `strip`; vacío permitido; si no, `urlparse` exige `https`, host oficial (`discord.com`, `discordapp.com` o subdominios `.discord.com`/`.discordapp.com`) y ruta estricta `/api/webhooks/<id>/<token>` (ver corrección H4). Se rechazan `http://`, otros hosts y rutas incompletas.
+- **Barrel** (`kardex/repos/v1/integrations/__init__.py`): exporta `DiscordIntegration`.
+- **`app/services/discord_service.py`** (nuevo): singleton con patrón `__new__`, sin estado ni variables de entorno. `send_message(webhook_url, text)` hace `POST` directo con `Content-Type: application/json`, payload `{"content", "username": "Kardex", "allowed_mentions": {"parse": []}}`, timeout `2.0s`, acepta `200/204`, captura `(httpx.HTTPError, httpx.InvalidURL)` y registra `logger.warning` **solo con el status o un texto genérico**, sin URL ni token; nunca lanza.
+- **Chunking:** función pura de módulo `split_message(text, limit=1900)` (exportada para QA): `[text]` si cabe; cortes preferentes por saltos de línea conservándolos; líneas individuales mayores al límite se parten en trozos de `limit`; sin fragmentos vacíos. `send_message` envía los fragmentos en orden con `await` secuencial. Texto vacío devuelve `[]`.
+- **`app/services/__init__.py`**: exporta `DiscordService`.
+- **`message_formatter.py`**: la función pública pasa a `to_standard_markdown()` (misma regex y docstring, ahora menciona Mattermost y Discord); se mantiene `to_mattermost_markdown = to_standard_markdown` por compatibilidad.
+- **`AppNotifier`**: `Provider = Literal["telegram", "mattermost", "discord"]`. `_dispatch` agrega Discord de forma independiente: si `discord.isActive`, elige `reportWebhookUrl` para reportes o `adjustmentWebhookUrl` para ajustes y envía `to_standard_markdown(message)`. Telegram sigue con texto original y Mattermost con `to_standard_markdown`; se conserva `asyncio.gather(..., return_exceptions=True)` y el log de `type(result).__name__`. `notify_test_message("discord")` usa `reportWebhookUrl`.
+- **API**: `POST /integrations/discord/test` (`IntegrationsController.send_discord_test_message`) junto a los endpoints de Telegram/Mattermost. Todo el router mantiene `require_settings_access`.
+- **Documentación:** `wiki/modules/INDEX.md`, `wiki/security.md`, `packages/kardex-business/README.md` y `README_ES.md` actualizados. OKF: nuevo `backend/python_fastapi/patterns/discord_service.md`, `patterns/INDEX.md`, `README.md` (conteo 26 → 27), referencia cruzada desde `mattermost_service.md` y `log.md`.
+
+### Correcciones post-revisión (H1/H4)
+- **H1 (fuga de secreto):** `app/main.py` fija `logging.getLogger("httpx")` y `logging.getLogger("httpcore")` en `WARNING` para que no registren a nivel INFO las URLs de webhooks de Discord ni del bot de Telegram, que contienen tokens.
+- **H4 (validación):** `_normalize_discord_webhook` exige la ruta estricta `/api/webhooks/<id>/<token>` con regex `^/api/webhooks/\d+/[A-Za-z0-9_-]+/?$`; rechaza `/api/webhooks/`, `/api/webhooks/123` y `/api/webhooks/abc/token`. Hosts oficiales y contrato sin cambios.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- Tests: propiedad del QA; el implementador **no** ejecutó `pytest`.
+- Comprobaciones manuales (sin pytest): `split_message` devuelve `['hola mundo']`, `[]` para vacío, `[1900, 1900, 200]` para una línea de 4000 y respeta el límite en mensajes multilínea; la validación acepta hosts oficiales `https` con `/api/webhooks/<id>/<token>` (incluye `?wait=true` y slash final) y rechaza `http://`, hosts ajenos y rutas incompletas. `logging.getLogger("httpx").level == logging.WARNING` tras importar `app.main`.
+- Sin dependencias nuevas (`httpx` ya estaba). Sin commit.
+
 ## Fecha: 2026-12-07 (Integración Mattermost como proveedor de notificaciones)
 ### Objetivo
 Agregar Mattermost como proveedor de notificaciones independiente de Telegram, con la misma lógica de envío (reportes diarios, reportes ejecutivos y ajustes de inventario), pero con `url`, `botToken` y canales configurables desde la pantalla de Integraciones y persistidos en el documento `Integrations`. Ambos proveedores pueden estar activos a la vez, cada uno con su propio `isActive`, `reportId` y `adjustmentId`.

@@ -3,8 +3,8 @@ import logging
 from datetime import datetime
 
 from typing import Self, Literal
-from core.app_notifier.message_formatter import to_mattermost_markdown
-from services import MattermostService, TelegramService
+from core.app_notifier.message_formatter import to_standard_markdown
+from services import DiscordService, MattermostService, TelegramService
 
 from kardex.tools.integration_tool import IntegrationTool
 from kardex.repos.v1.daily_summaries import DailySummaryInDb
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 AdjusmentType = Literal["in", "out"]
 ChannelKind = Literal["report", "adjustment"]
-Provider = Literal["telegram", "mattermost"]
+Provider = Literal["telegram", "mattermost", "discord"]
 
 month_es = {
     1: "enero",
@@ -77,7 +77,23 @@ class AppNotifier:
                             mattermost.url,
                             mattermost.botToken,
                             mattermost_channel,
-                            to_mattermost_markdown(message),
+                            to_standard_markdown(message),
+                        )
+                    )
+
+        discord = current_integration.discord
+        if provider in (None, "discord") and discord is not None:
+            if discord.isActive:
+                discord_channel = (
+                    discord.reportWebhookUrl
+                    if channel_kind == "report"
+                    else discord.adjustmentWebhookUrl
+                )
+                if discord_channel:
+                    pending_sends.append(
+                        DiscordService().send_message(
+                            discord_channel,
+                            to_standard_markdown(message),
                         )
                     )
 

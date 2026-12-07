@@ -1,6 +1,9 @@
-"""El formateador adapta el énfasis de Telegram a Markdown estándar de Mattermost."""
+"""El formateador adapta el énfasis de Telegram a Markdown estándar (Mattermost/Discord)."""
 
-from core.app_notifier.message_formatter import to_mattermost_markdown
+from core.app_notifier.message_formatter import (
+    to_mattermost_markdown,
+    to_standard_markdown,
+)
 
 
 def test_converts_single_asterisk_emphasis_to_double() -> None:
@@ -67,3 +70,37 @@ def test_text_without_asterisks_is_identical() -> None:
 
 def test_empty_string_stays_empty() -> None:
     assert to_mattermost_markdown("") == ""
+
+
+# ---------------------------------------------------------------------------
+# to_standard_markdown (nombre canónico) y alias de compatibilidad
+# ---------------------------------------------------------------------------
+
+
+def test_standard_markdown_converts_single_asterisk_emphasis() -> None:
+    assert to_standard_markdown("*Ajuste*") == "**Ajuste**"
+
+
+def test_standard_markdown_leaves_existing_double_asterisks() -> None:
+    assert to_standard_markdown("**ya**") == "**ya**"
+
+
+def test_standard_markdown_leaves_urls_and_underscores() -> None:
+    text = "Ver https://example.com/*Reporte* y _cursiva_"
+    assert to_standard_markdown(text) == (
+        "Ver https://example.com/*Reporte* y _cursiva_"
+    )
+
+
+def test_standard_markdown_preserves_line_breaks() -> None:
+    text = "*Linea uno*\n*Linea dos*"
+    assert to_standard_markdown(text) == "**Linea uno**\n**Linea dos**"
+
+
+def test_alias_points_to_the_same_formatter() -> None:
+    assert to_mattermost_markdown is to_standard_markdown
+
+
+def test_alias_output_matches_standard_formatter() -> None:
+    text = "Ajuste *entrada* en *sucursal*"
+    assert to_mattermost_markdown(text) == to_standard_markdown(text)
