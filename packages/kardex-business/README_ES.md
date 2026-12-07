@@ -714,9 +714,9 @@ Cada repositorio vive en `src/kardex/repos/v1/{entidad}/` con la estructura:
 
 #### IntegrationsRepository
 
-**Propósito**: Configuración de integraciones externas (Telegram, notificaciones, etc.). Usa upsert en creación para evitar duplicados. Sin delete en sentido CRUD tradicional.
+**Propósito**: Configuración de integraciones externas (Telegram, Mattermost, notificaciones, etc.). Usa upsert en creación para evitar duplicados. Sin delete en sentido CRUD tradicional. El subdocumento `mattermost` guarda `isActive`, `url`, `botToken`, `reportId` y `adjustmentId`; la URL y el token se editan desde la pantalla de Integraciones de la app y se persisten en MongoDB (**sin variables de entorno**). Telegram y Mattermost son independientes y pueden estar activos a la vez, cada uno con sus propios canales.
 
-**Modelos**: `IntegrationInDb`, `CreateIntegration`, `UpdateIntegration`
+**Modelos**: `IntegrationInDb`, `CreateIntegration`, `UpdateIntegration`, `TelegramIntegration`, `MattermostIntegration`
 
 | Método | CRUD | Descripción |
 |---|---|---|

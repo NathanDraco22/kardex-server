@@ -33,7 +33,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | `app/api/v1/` | Un subdirectorio por módulo: `<modulo>_router.py` + `<modulo>_controller.py`. |
 | `app/app_middleware/depends/` | Guards: JWT, API Key, super-token y contexto de tenant. |
 | `app/core/` | Scheduler, recordatorios, notificador y arranque de servicios. |
-| `app/services/` | Servicios locales: generación de Excel y Telegram. |
+| `app/services/` | Servicios locales: generación de Excel, Telegram y Mattermost. |
 | `app/responses/v1/` | `ListResponse[T]` compartido. |
 | `app/params/` | Parámetros de paginación. |
 | `app/config/onion-config.toml` | Registro de colecciones Mongo de la CLI Onion. |
@@ -151,7 +151,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | `app/repos/v1/` está vacío. | Residuo de plantilla; la capa real está en `packages/kardex-business`. |
 | `test/test_demo.py` está vacío (0 bytes). | No lo tomes como suite de referencia. |
 | `expiration_logs_collection.py` declara `collection_name = "ExpirationLog"` y `onion-config.toml` registra `ExpirationLogs`. | Verifica el nombre antes de consultar esa colección directamente. |
-| 14 routers no declaran guard a nivel de router. | Revisa [`security.md`](./security.md) antes de asumir que un endpoint es público. |
+| 13 routers no declaran guard a nivel de router. | Revisa [`security.md`](./security.md) antes de asumir que un endpoint es público. |
 | El scheduler no corre con `MODE=DEV`. | Tareas programadas y recordatorios no se ejecutan en local. |
 
 ---

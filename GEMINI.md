@@ -1,5 +1,50 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-07 (Fix Error 500 en preview de cierre de turno por `$regexReplace`)
+### Objetivo
+Resolver el error 500 (`pymongo.errors.OperationFailure: Unrecognized expression '$regexReplace'`, código 168) al consultar `GET /api/v1/shifts/{shift_id}/preview` en servidores con versiones de MongoDB anteriores a 4.4.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/services/mongo_collections/v1/shift_cash_movements_collection.py`**:
+  - Se eliminó `_opening_balance_expression()` (que dependía de `$regexReplace`, `$trim` y `$toLower` en MongoDB) y la constante duplicada `OPENING_BALANCE_REASON`.
+  - `get_type_totals_by_shift` y `get_type_totals_by_users_and_date` ahora agrupan en MongoDB únicamente por `type` y `reason` (y `userId` en el reporte por usuario).
+  - Se agregó `_regroup_movement_totals(..., include_user_id=...)` reutilizando `is_opening_balance_reason` de `kardex.core.shift_register.shift_totals` en Python, manteniendo exactamente el mismo formato de salida y tolerando `reason` nulo o no-string.
+- **`test/test_shifts.py`**:
+  - Agregado `test_shift_cash_movements_collection_avoids_regex_replace_and_regroups` para verificar que los pipelines no usen `$regexReplace`/`$addFields` y reagrupen correctamente variantes de `"Saldo Inicial"`.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_shifts.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `import main`: OK.
+- `pytest test/test_shifts.py test/test_composite_users_cash_arqueo.py -q`: `24 passed in 2.60s`.
+
+## Fecha: 2026-12-07 (Integración Mattermost como proveedor de notificaciones)
+### Objetivo
+Agregar Mattermost como proveedor de notificaciones independiente de Telegram, con la misma lógica de envío (reportes diarios, reportes ejecutivos y ajustes de inventario), pero con `url`, `botToken` y canales configurables desde la pantalla de Integraciones y persistidos en el documento `Integrations`. Ambos proveedores pueden estar activos a la vez, cada uno con su propio `isActive`, `reportId` y `adjustmentId`.
+
+### Resumen Técnico
+- **Modelo de dominio** (`kardex/repos/v1/integrations/models/integration_model.py`): nuevo `MattermostIntegration` (`isActive`, `url`, `botToken`, `reportId`, `adjustmentId`) con `field_validator` que normaliza `url` (`strip` + `rstrip("/")`) y `botToken` (`strip`). `BaseIntegration` agrega `mattermost` y `UpdateIntegration` lo expone como opcional. `telegram` y `mattermost` usan `Field(default_factory=...)` para evitar defaults mutables compartidos. `IntegrationInDb` no cambió: los documentos antiguos reciben el subdocumento por default.
+- **Barrel** (`kardex/repos/v1/integrations/__init__.py`): exporta `MattermostIntegration` y `TelegramIntegration`.
+- **`app/services/mattermost_service.py`** (nuevo): singleton con patrón `__new__` (sin leer entorno), `send_message(base_url, bot_token, channel_id, text)` → `POST {base_url}/api/v4/posts` con `Authorization: Bearer`, timeout `2.0s`, acepta `200/201`, captura `(httpx.HTTPError, httpx.InvalidURL)` y registra `logger.warning` **sin token ni body**.
+- **`app/core/app_notifier/message_formatter.py`** (nuevo): `to_mattermost_markdown()` convierte énfasis simple `*texto*` a `**texto**` con regex conservadora, sin tocar `**...**`, `_cursiva_`, URLs ni saltos de línea.
+- **`AppNotifier`**: se eliminó el early-return global por `telegram.isActive`; un helper privado `_dispatch(channel_kind, message, provider)` construye el mensaje una sola vez y despacha a cada proveedor activo con canal configurado, usando `asyncio.gather(..., return_exceptions=True)` para que el fallo de uno no bloquee al otro. `notify_daily_report`/`notify_executive_report` usan `reportId`; `notify_adjustments` usa `adjustmentId`. `notify_test_message(provider="telegram")` conserva el texto y comportamiento previos y agrega el envío exclusivo a Mattermost con el texto convertido.
+- **API**: `POST /integrations/mattermost/test` (`IntegrationsController.send_mattermost_test_message`) junto al ya existente `/integrations/telegram/test`.
+- **Documentación**: `wiki/modules/INDEX.md`, `wiki/security.md`, `wiki/operations.md` aclaran que la configuración de Mattermost vive en Integrations y **no** usa variables de entorno; `packages/kardex-business/README.md` y `README_ES.md` actualizados. OKF: nuevo `backend/python_fastapi/patterns/mattermost_service.md`, indice y bitácora del repo `okf_tec`.
+- **Sin dependencias nuevas** (`httpx` ya estaba). Sin cambios en `IntegrationInDb` ni en el flujo de repositorios/datasources.
+
+### Correcciones post-revisión (H1/H4/H7)
+- **H1 (seguridad):** todo el router de `integrations` declara `dependencies=[Depends(require_settings_access)]` (módulo Configuraciones), igual que `app_settings`, porque `GET /integrations` expone el `botToken`. La wiki (`security.md`, `modules/INDEX.md`, `INDEX.md`) ya no lista el módulo como "sin guard".
+- **H4 (validación):** `MattermostIntegration.url` valida con `urlparse` que una URL no vacía sea absoluta `http(s)` (`scheme` + `netloc`) y lanza `ValueError` en caso contrario; `MattermostService` captura `(httpx.HTTPError, httpx.InvalidURL)` porque `InvalidURL` no hereda de `HTTPError`.
+- **H7 (trazabilidad):** `AppNotifier._dispatch` inspecciona los resultados de `asyncio.gather(..., return_exceptions=True)` y registra `logger.warning(..., type(result).__name__)`, sin tokens, URLs ni contenido del mensaje.
+- **Suite:** creada y ejecutada por QA; quedó en **817 passed**.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- Tests: propiedad del QA; suite completa en **817 passed** (el implementador no ejecuta `pytest`).
+
 ## Fecha: 2026-12-05 (`allowNegativeStock` de AppSettings como única fuente)
 ### Objetivo
 Convertir `AppSettings.allowNegativeStock` en la única fuente de verdad para permitir stock negativo en facturas, sin alterar el flujo actual de facturación: la salida sigue leyendo `KardexConfig.letInvoiceWithNegative`, pero ese valor ahora se sincroniza desde AppSettings al arrancar y tras cada POST/PATCH/DELETE de app-settings. **Se eliminó por completo el impacto de `LITE_MODE` y `LET_NEGATIVE` sobre los negativos**; esta entrada supersede las menciones históricas de esta bitácora que decían que el entorno decidía el stock negativo.

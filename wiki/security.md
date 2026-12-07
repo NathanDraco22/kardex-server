@@ -97,11 +97,12 @@ Al día de hoy, estos módulos **no** declaran `dependencies=[Depends(...)]` en 
 | `exports` | Exportación de listas de precio sin guard de router. |
 | `reports` | Reportes sin guard de router. |
 | `user_roles` | Roles y permisos sin guard de router. |
-| `integrations` | Integraciones (Telegram) sin guard de router. |
 
 > ⚠️ Esto se verificó a nivel de `APIRouter`. **No implica que los endpoints sean públicos intencionalmente.** Antes de consumir o exponer uno, revisa el endpoint concreto y confirma con el equipo. Si vas a modificar uno de estos módulos, considera añadir `auth_middleware` como parte del cambio (salvo `auths/login`).
 >
 > **Excepción reciente:** `app_settings` ya no está en la lista. `GET /app-settings/current` sigue siendo público para el arranque de la app (login, tema y logo), pero `POST`, `GET` de listado/por id, `PATCH` y `DELETE` exigen `require_settings_access` (autenticación + módulo `settings`/rol Admin).
+>
+> **Excepción reciente:** `integrations` tampoco está en la lista. Todo su router declara `dependencies=[Depends(require_settings_access)]` (mismo guard que Configuraciones), porque expone el `botToken` de Mattermost. Ese token solo se devuelve en `GET /integrations` a usuarios con acceso a Configuraciones y nunca se registra en logs ni en mensajes de error.
 
 ---
 

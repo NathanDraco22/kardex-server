@@ -194,7 +194,7 @@ real de `services/mongo_collections/v1/`.
 - `POST /api-keys`, `PATCH /api-keys/{id}/toggle`, `DELETE /api-keys/{id}`.
 - `GET /app-settings/current` (público de arranque); `POST /app-settings`, `GET /app-settings`, `GET /app-settings/{id}`, `PATCH /app-settings/{id}` y `DELETE /app-settings/{id}` exigen JWT + módulo `settings`/Admin/root.
 - `POST /imports/preview?type=...`, `POST /imports/init-inventory`, `/imports/inventory`, `/imports/clients`, `/imports/suppliers`.
-- `POST /integrations/telegram/test`.
+- `POST /integrations/telegram/test`, `POST /integrations/mattermost/test`.
 
 **Notas de dominio**
 
@@ -202,6 +202,8 @@ real de `services/mongo_collections/v1/`.
 - `auths/login` debe ser público por diseño; no lo "arregles" agregando JWT al router.
 - Las importaciones de inventario usan la sucursal virtual `0000-<branchId>` para el inventario inicial.
 - `core_settings` exige super-token: es configuración de plataforma, no de negocio.
+- `integrations` guarda un único documento por tenant con subdocumentos independientes `telegram` y `mattermost` (cada uno con su `isActive`, canales `reportId`/`adjustmentId` y, en Mattermost, `url`/`botToken`). Ambos proveedores pueden estar activos a la vez y la configuración se edita desde la pantalla de Integraciones; **no** se usan variables de entorno para Mattermost.
+- Todo el router de `integrations` requiere `require_settings_access` (módulo Configuraciones), porque devuelve el `botToken` de Mattermost. Ese token nunca se registra en logs ni en mensajes de error.
 
 ---
 
