@@ -15,6 +15,7 @@ from kardex.core.policies.fiscal import (
     format_honduras_fiscal_number,
 )
 from kardex.repos.v1.common.models.fiscal_models import InvoiceFiscalData
+from kardex.repos.v1.common.models.sale_item import ProductItem, SaleItem
 from kardex.repos.v1.fiscal_authorizations import FiscalAuthorizationsRepository
 from kardex.tools.kardex_exceptions import (
     FiscalRangeUnavailableError,
@@ -22,6 +23,7 @@ from kardex.tools.kardex_exceptions import (
 )
 
 if TYPE_CHECKING:
+    from kardex.repos.v1.credit_notes import CreditNoteInDb
     from kardex.repos.v1.invoices import CreateInvoice, InvoiceInDb
 
 _HONDURAS_TZ = timezone("America/Tegucigalpa")
@@ -168,6 +170,163 @@ class HondurasSarProvider:
         self, invoice: InvoiceInDb, *, session: Any = None
     ) -> None:
         return None
+
+    async def prepare_credit_note_on_approval(
+        self,
+        credit_note: CreditNoteInDb,
+        *,
+        original_invoice: InvoiceInDb | None,
+        session: Any = None,
+    ) -> InvoiceFiscalData:
+        """Asigna CAI 06, desglose ISV y referencia a factura original al aprobar NC."""
+        today_hn = datetime.now(_HONDURAS_TZ).strftime("%Y-%m-%d")
+        auth = await self._authorizations_repo.consume_next_sequence(
+            branch_id=credit_note.branchId,
+            document_type="06",
+            today_iso=today_hn,
+            session=session,
+        )
+        if auth is None:
+            raise FiscalRangeUnavailableError(
+                "No hay un rango CAI activo y vigente de Nota de Crédito (06) para esta sucursal.",
+                branch_id=credit_note.branchId,
+                document_type="06",
+            )
+
+        fiscal_number = format_honduras_fiscal_number(
+            auth.establishmentCode,
+            auth.emissionPointCode,
+            auth.documentType,
+            auth.currentSequence,
+        )
+
+        orig_props: HondurasSarProps | None = None
+        if original_invoice is not None and original_invoice.fiscalData is not None:
+            try:
+                orig_props = HondurasSarProps.model_validate(
+                    original_invoice.fiscalData.props
+                )
+            except ValidationError:
+                orig_props = None
+
+        cn_props: HondurasSarProps | None = None
+        cn_raw_props: dict[str, Any] = {}
+        if credit_note.fiscalData is not None:
+            cn_raw_props = credit_note.fiscalData.props or {}
+            try:
+                cn_props = HondurasSarProps.model_validate(cn_raw_props)
+            except ValidationError:
+                cn_props = None
+
+        if cn_props is not None and "buyerType" in cn_raw_props:
+            buyer_type = cn_props.buyerType
+        elif orig_props is not None:
+            buyer_type = orig_props.buyerType
+        else:
+            buyer_type = "finalConsumer"
+
+        is_exonerated = buyer_type == "exonerated"
+        default_tax_rate = self._resolve_default_tax_rate()
+        tax_policy = HondurasSarTaxPolicy(
+            prices_include_tax=True,
+            default_tax_rate=default_tax_rate,
+        )
+
+        if credit_note.type == "devolution" and credit_note.returnedItems:
+            tax_breakdown, _ = tax_policy.calculate_breakdown(
+                credit_note.returnedItems,
+                invoice_discount=0,
+                is_exonerated=is_exonerated,
+            )
+        else:
+            synthetic_item = SaleItem(
+                product=ProductItem(
+                    id="credit-note-amount",
+                    name=credit_note.description or "Nota de crédito por monto",
+                    unitName="UND",
+                ),
+                quantity=1,
+                cost=0,
+                price=credit_note.amount,
+                subTotal=credit_note.amount,
+                totalDiscount=0,
+                total=credit_note.amount,
+                taxCategory="exonerated" if is_exonerated else "taxed",
+                taxRate=0.0 if is_exonerated else default_tax_rate,
+            )
+            tax_breakdown, _ = tax_policy.calculate_breakdown(
+                [synthetic_item],
+                invoice_discount=0,
+                is_exonerated=is_exonerated,
+            )
+
+        buyer_id_type = (
+            (cn_props.buyerIdType if cn_props and cn_props.buyerIdType else "")
+            or (orig_props.buyerIdType if orig_props else "")
+        )
+        buyer_id_number = (
+            (cn_props.buyerIdNumber if cn_props and cn_props.buyerIdNumber else "")
+            or (orig_props.buyerIdNumber if orig_props and orig_props.buyerIdNumber else "")
+            or (credit_note.clientInfo.cardId or "")
+        )
+
+        source_fiscal_number: str | None = None
+        if (
+            original_invoice is not None
+            and original_invoice.fiscalData is not None
+            and original_invoice.fiscalData.fiscalNumber
+        ):
+            source_fiscal_number = original_invoice.fiscalData.fiscalNumber
+        elif credit_note.originalInvoiceDocNumber:
+            source_fiscal_number = credit_note.originalInvoiceDocNumber
+
+        hn_props = HondurasSarProps(
+            cai=auth.cai,
+            authorizedRangeStart=format_honduras_fiscal_number(
+                auth.establishmentCode,
+                auth.emissionPointCode,
+                auth.documentType,
+                auth.rangeStart,
+            ),
+            authorizedRangeEnd=format_honduras_fiscal_number(
+                auth.establishmentCode,
+                auth.emissionPointCode,
+                auth.documentType,
+                auth.rangeEnd,
+            ),
+            emissionDeadline=auth.emissionDeadline,
+            buyerType=buyer_type,
+            buyerIdType=buyer_id_type,
+            buyerIdNumber=buyer_id_number,
+            exemptPurchaseOrderNumber=(
+                (cn_props.exemptPurchaseOrderNumber if cn_props and cn_props.exemptPurchaseOrderNumber else "")
+                or (orig_props.exemptPurchaseOrderNumber if orig_props else "")
+            ),
+            exoneratedRegistryNumber=(
+                (cn_props.exoneratedRegistryNumber if cn_props and cn_props.exoneratedRegistryNumber else "")
+                or (orig_props.exoneratedRegistryNumber if orig_props else "")
+            ),
+            sagRegistryNumber=(
+                (cn_props.sagRegistryNumber if cn_props and cn_props.sagRegistryNumber else "")
+                or (orig_props.sagRegistryNumber if orig_props else "")
+            ),
+            sourceInvoiceFiscalNumber=source_fiscal_number,
+            sourceInvoiceCai=orig_props.cai if orig_props and orig_props.cai else None,
+            sourceInvoiceDate=(
+                original_invoice.createdAt if original_invoice is not None else None
+            ),
+            creditNoteReason=credit_note.description,
+        )
+
+        return InvoiceFiscalData(
+            country="HN",
+            regime="hondurasSar",
+            documentType="06",
+            fiscalStatus="issued",
+            fiscalNumber=fiscal_number,
+            taxBreakdown=tax_breakdown,
+            props=hn_props.model_dump(),
+        )
 
     async def invalidate(
         self, invoice: InvoiceInDb, *, reason: str = "", session: Any = None
