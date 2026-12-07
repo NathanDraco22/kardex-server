@@ -16,6 +16,16 @@ from .coordinate import Coordinates
 from .product_stock_demant import ProductStockDemand
 from .payment_detail import PaymentDetail
 from .mixed_payment_part import MixedPaymentMethod, MixedPaymentPart
+from .fiscal_models import (
+    FiscalCountry,
+    FiscalRegime,
+    FiscalStatus,
+    TaxCategory,
+    ProductTaxCategory,
+    FiscalTaxLine,
+    FiscalTaxBreakdown,
+    InvoiceFiscalData,
+)
 
 __all__ = [
     "ProductItem",
@@ -36,4 +46,12 @@ __all__ = [
     "PaymentDetail",
     "MixedPaymentMethod",
     "MixedPaymentPart",
+    "FiscalCountry",
+    "FiscalRegime",
+    "FiscalStatus",
+    "TaxCategory",
+    "ProductTaxCategory",
+    "FiscalTaxLine",
+    "FiscalTaxBreakdown",
+    "InvoiceFiscalData",
 ]

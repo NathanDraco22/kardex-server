@@ -11,6 +11,8 @@ from .models.app_setting_model import (
 
 PURCHASE_ENTRIES_SETTINGS_KEY = "purchaseEntries"
 PRICE_LABELS_SETTINGS_KEY = "priceLabels"
+FISCAL_SETTINGS_KEY = "fiscal"
+FISCAL_PROPS_PATH = f"{FISCAL_SETTINGS_KEY}.props"
 
 # Objetos anidados que nunca son nullable en `AppSettingInDb`. Un `None`
 # explícito no debe llegar a `$set` porque rompería la lectura del documento.
@@ -19,8 +21,21 @@ _NON_NULLABLE_NESTED_KEYS = (
     PRICE_LABELS_SETTINGS_KEY,
 )
 
+_FISCAL_PROTECTED_PATHS = frozenset(
+    {
+        FISCAL_SETTINGS_KEY,
+        f"{FISCAL_SETTINGS_KEY}.enabled",
+        f"{FISCAL_SETTINGS_KEY}.country",
+        f"{FISCAL_SETTINGS_KEY}.regime",
+        f"{FISCAL_SETTINGS_KEY}.pricesIncludeTax",
+        FISCAL_PROPS_PATH,
+    }
+)
+
 
 def _is_protected_nested_path(path: str) -> bool:
+    if path in _FISCAL_PROTECTED_PATHS:
+        return True
     return any(
         path == key or path.startswith(f"{key}.")
         for key in _NON_NULLABLE_NESTED_KEYS
@@ -33,9 +48,12 @@ def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     Evita que actualizar `purchaseEntries.useBonus` o `priceLabels.price1`
     reemplace todo el objeto y borre las claves hermanas.
 
-    Los `None` de los objetos anidados no nullable se omiten. El resto de
-    settings conserva el comportamiento actual: un `None` explícito se escribe
-    (por ejemplo `companyLogoUrl`).
+    Los `None` de los objetos anidados no nullable se omiten. En `fiscal`, solo
+    se protegen el objeto raíz y sus claves tipadas de primer nivel; las
+    sub-claves dentro de `fiscal.props` aceptan `None` y `fiscal.props == {}`
+    se emite explícitamente para permitir limpiar propiedades vía `PATCH`.
+    El resto de settings conserva el comportamiento actual: un `None` explícito
+    se escribe (por ejemplo `companyLogoUrl`).
     """
 
     flat: dict[str, Any] = {}
@@ -46,6 +64,8 @@ def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
         if isinstance(value, dict):
             if value:
                 flat.update(_flatten_update(value, path))
+            elif path == FISCAL_PROPS_PATH:
+                flat[path] = {}
         else:
             flat[path] = value
     return flat

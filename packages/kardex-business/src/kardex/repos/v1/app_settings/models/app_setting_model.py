@@ -1,6 +1,8 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from kardex.repos.v1.common.models.fiscal_models import FiscalCountry, FiscalRegime
 
 CurrencyCode = Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]
 ProductFeatureScope = Literal["none", "all", "some"]
@@ -56,6 +58,22 @@ class UpdatePriceLabelsSettings(BaseModel):
     price6: str | None = None
 
 
+class FiscalSettings(BaseModel):
+    enabled: bool = False
+    country: FiscalCountry = "NONE"
+    regime: FiscalRegime = "none"
+    pricesIncludeTax: bool = True
+    props: dict[str, Any] = Field(default_factory=dict)
+
+
+class UpdateFiscalSettings(BaseModel):
+    enabled: bool | None = None
+    country: FiscalCountry | None = None
+    regime: FiscalRegime | None = None
+    pricesIncludeTax: bool | None = None
+    props: dict[str, Any] | None = None
+
+
 class BaseAppSetting(BaseModel):
     useDefaultProfitMargin: bool = False
     defaultProfitMargin: float = 20.0
@@ -107,6 +125,7 @@ class BaseAppSetting(BaseModel):
     purchaseEntries: PurchaseEntrySettings = Field(
         default_factory=PurchaseEntrySettings
     )
+    fiscal: FiscalSettings = Field(default_factory=FiscalSettings)
 
 
 class CreateAppSetting(BaseAppSetting):
@@ -160,6 +179,7 @@ class UpdateAppSetting(BaseModel):
     saleUniqueIdMode: ProductFeatureScope | None = None
     saleUniqueIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     purchaseEntries: UpdatePurchaseEntrySettings | None = None
+    fiscal: UpdateFiscalSettings | None = None
 
 
 class AppSettingInDb(BaseAppSetting):

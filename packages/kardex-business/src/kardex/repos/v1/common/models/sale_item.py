@@ -1,7 +1,9 @@
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+from .fiscal_models import TaxCategory
 
 PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other", "mixed"]
 ProductType = Literal["item", "nonInventory", "service"]
@@ -42,6 +44,9 @@ class SaleItem(BaseModel):
     expirationDate: str = ""
     batchCode: str = ""
     uniqueId: str = ""
+    taxCategory: TaxCategory = "taxed"
+    taxRate: float = Field(default=0.0, ge=0, le=100)
+    fiscalProps: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("expirationDate", "batchCode", "uniqueId")
     @classmethod

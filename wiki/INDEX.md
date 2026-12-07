@@ -91,6 +91,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | Enlace | Qué encontrarás |
 | :--- | :--- |
 | [`architecture.md`](./architecture.md) | Capas, flujo de una petición, árbol de carpetas, multi-tenant y flujos de negocio (facturación, notas de crédito, recibos, ajustes, importaciones, scheduler, Lite). |
+| [`fiscal.md`](./fiscal.md) | Capa fiscal extensible (Fase 0): `Envelope + props`, modelos comunes, `_flatten_update`, `FiscalPolicy`, `FiscalInvoiceTemplatePolicy` y `FiscalProvider` en `InvoiceRegister`. |
 | [`conventions.md`](./conventions.md) | Naming, `camelCase`, centavos, timestamps, repositorios, excepciones, colecciones, filtros, tests y pre-commit. |
 | [`security.md`](./security.md) | Guards, headers de tenant/sucursal, routers sin guard y cómo proteger un módulo nuevo. |
 | [`operations.md`](./operations.md) | Instalación, ejecución, Docker, variables de entorno, OpenAPI, scheduler y problemas comunes. |
@@ -120,6 +121,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | Tarea | Archivos a abrir |
 | :--- | :--- |
 | Facturación / POS | `app/api/v1/invoices/`, `kardex/core/invoice_register/`, `kardex/core/product_ledger/` |
+| Facturación fiscal (HN / SV) | [`fiscal.md`](./fiscal.md), `kardex/core/fiscal/`, `kardex/core/policies/fiscal/`, `kardex/repos/v1/common/models/fiscal_models.py` |
 | Pedidos / cotizaciones | `app/api/v1/orders/`, `kardex/core/order_register/` |
 | Notas de crédito | [`modules/credit_notes.md`](./modules/credit_notes.md), `kardex/core/credit_note_register/` |
 | Cobros / recibos | `app/api/v1/receipts/`, `kardex/core/receipt_register/` |

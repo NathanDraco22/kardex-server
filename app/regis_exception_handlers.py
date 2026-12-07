@@ -20,6 +20,10 @@ from kardex.tools.kardex_exceptions import (
     ShiftNotOpen,
     InvoiceCancellationRequestNotFound,
     ReceiptCancellationRequestNotFound,
+    FiscalAuthorizationNotFound,
+    FiscalRangeUnavailableError,
+    FiscalValidationError,
+    FiscalAuthorizationConflictError,
 )
 
 
@@ -90,6 +94,10 @@ _exception_handlers = {
     ShiftNotOpen: handle_bad_request,
     InvoiceCancellationRequestNotFound: handle_not_found,
     ReceiptCancellationRequestNotFound: handle_not_found,
+    FiscalAuthorizationNotFound: handle_not_found,
+    FiscalRangeUnavailableError: handle_bad_request,
+    FiscalValidationError: handle_bad_request,
+    FiscalAuthorizationConflictError: handle_document_exists,
 }
 
 

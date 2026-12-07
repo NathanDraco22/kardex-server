@@ -1,5 +1,10 @@
+from typing import Any
+
 from kardex.core.finance import ClientFinanceEngine, FinanceTransactionRequest
+from kardex.core.fiscal import resolve_fiscal_provider
 from kardex.core.inventory import fetch_product_types_map
+from kardex.core.policies import AppSettingsPolicy
+from kardex.repos.v1.app_settings import AppSettingsRepository
 from kardex.repos.v1.common.models import UserInfo
 from kardex.repos.v1.invoice_cancellation_requests import (
     InvoiceCancellationRequestInDb,
@@ -157,16 +162,28 @@ async def approve_cancellation_request(
                     session=session,
                 )
 
+            update_data: dict[str, Any] = {
+                "status": "cancelled",
+                "cancelledAt": now,
+                "cancelledBy": reviewed_by.model_dump(),
+                "cancellationReason": request_model.reason,
+                "cancellationRequestId": request_model.id,
+                "updatedAt": now,
+            }
+            if invoice.fiscalData is not None:
+                settings = (
+                    await AppSettingsRepository.get_instance().get_current_app_settings()
+                )
+                policy = AppSettingsPolicy(settings)
+                fiscal_provider = resolve_fiscal_provider(policy.fiscal_policy)
+                await fiscal_provider.invalidate(
+                    invoice, reason=request_model.reason, session=session
+                )
+                update_data["fiscalData.fiscalStatus"] = "invalidated"
+
             await invoices_col.update_invoice_by_id_with_session(
                 invoice_id=invoice.id,
-                invoice={
-                    "status": "cancelled",
-                    "cancelledAt": now,
-                    "cancelledBy": reviewed_by.model_dump(),
-                    "cancellationReason": request_model.reason,
-                    "cancellationRequestId": request_model.id,
-                    "updatedAt": now,
-                },
+                invoice=update_data,
                 session=session,
             )
 

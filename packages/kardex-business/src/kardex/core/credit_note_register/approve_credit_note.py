@@ -1,13 +1,17 @@
-from typing import List, cast
+from typing import Any, List, cast
 
-from kardex.core.policies import CreditNotePolicy
+from kardex.core.fiscal import HondurasSarProvider, resolve_fiscal_provider
+from kardex.core.policies import AppSettingsPolicy, CreditNotePolicy
 from kardex.core.inventory import fetch_product_types_map
+from kardex.repos.v1.app_settings import AppSettingsRepository
 from kardex.repos.v1.common.models import UserInfo
 from kardex.repos.v1.credit_notes import CreditNoteInDb
+from kardex.repos.v1.invoices import InvoiceInDb
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.repos.v1.product_transactions import ProductTransactionInDb
 from kardex.services.mongo_collections.v1 import (
     CreditNotesCollection,
+    InvoicesCollection,
     ProductAccountsCollection,
     ProductTransactionsCollection,
 )
@@ -98,12 +102,34 @@ async def approve_credit_note(
                     )
 
             # 2. Actualizar estado y auditoría de la nota de crédito
-            update_data = {
+            update_data: dict[str, Any] = {
                 "status": "approved",
                 "approvedBy": approved_by.model_dump(),
                 "approvedAt": now_in_milliseconds,
                 "updatedAt": now_in_milliseconds,
             }
+
+            settings = (
+                await AppSettingsRepository.get_instance().get_current_app_settings()
+            )
+            policy = AppSettingsPolicy(settings)
+            provider = resolve_fiscal_provider(policy.fiscal_policy)
+            if isinstance(provider, HondurasSarProvider):
+                original_invoice: InvoiceInDb | None = None
+                if credit_note.originalInvoiceId:
+                    orig_raw = (
+                        await InvoicesCollection.get_instance().fetch_invoice_by_id(
+                            credit_note.originalInvoiceId
+                        )
+                    )
+                    if orig_raw is not None:
+                        original_invoice = InvoiceInDb.model_validate(orig_raw)
+                fiscal_data = await provider.prepare_credit_note_on_approval(
+                    credit_note,
+                    original_invoice=original_invoice,
+                    session=session,
+                )
+                update_data["fiscalData"] = fiscal_data.model_dump()
 
             await credit_note_col.update_credit_note_fields_by_id(
                 credit_note_id, update_data, session=session

@@ -3,7 +3,9 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from kardex.core.policies.fiscal import FiscalPolicy
 from kardex.repos.v1.app_settings.models.app_setting_model import (
+    FiscalSettings,
     PurchaseEntrySettings,
 )
 
@@ -61,6 +63,8 @@ class AppSettingsPolicy:
     @property
     def round_up_invoice_totals(self) -> bool:
         """Indica si las facturas nuevas redondean sus totales hacia arriba."""
+        if self.use_fiscal:
+            return False
         if self._settings is None:
             return False
         return self._settings.roundUpInvoiceTotals
@@ -83,3 +87,20 @@ class AppSettingsPolicy:
     def use_purchase_entries(self) -> bool:
         """Indica si el módulo de entradas por compra está habilitado."""
         return self.purchase_entries.enabled
+
+    @property
+    def fiscal(self) -> FiscalSettings:
+        """Configuración fiscal del sistema."""
+        if self._settings is None:
+            return FiscalSettings()
+        return self._settings.fiscal
+
+    @property
+    def fiscal_policy(self) -> FiscalPolicy:
+        """Política fiscal construida a partir de la configuración."""
+        return FiscalPolicy(self.fiscal)
+
+    @property
+    def use_fiscal(self) -> bool:
+        """Indica si la facturación fiscal está habilitada."""
+        return self.fiscal_policy.is_fiscal_enabled
