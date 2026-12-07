@@ -367,3 +367,101 @@ def test_credit_devolution_is_not_counted_in_shift_arqueo() -> None:
     )
     assert doc.paymentMethod == "credit"
     assert doc.counted is False
+
+
+@pytest.mark.asyncio
+async def test_shift_cash_movements_collection_avoids_regex_replace_and_regroups(
+    monkeypatch,
+) -> None:
+    """Los pipelines de movimientos no deben usar `$regexReplace` y deben agrupar en Python."""
+    from kardex.services.mongo_collections.v1.shift_cash_movements_collection import (
+        ShiftCashMovementsCollection,
+    )
+
+    captured_pipelines: list[list[dict]] = []
+
+    class _FakeCursor:
+        def __init__(self, rows: list[dict]) -> None:
+            self._rows = rows
+
+        async def to_list(self, length=None):
+            return self._rows
+
+        async def close(self) -> None:
+            return None
+
+    class _FakeCollection:
+        def __init__(self, rows: list[dict]) -> None:
+            self._rows = rows
+
+        async def aggregate(self, pipeline: list[dict]):
+            captured_pipelines.append(pipeline)
+            return _FakeCursor(self._rows)
+
+    shift_rows = [
+        {"type": "in", "reason": "Saldo Inicial", "total": 10_000, "count": 1},
+        {"type": "in", "reason": "  saldo   inicial ", "total": 5_000, "count": 1},
+        {"type": "in", "reason": "Ingreso caja", "total": 3_000, "count": 1},
+        {"type": "in", "reason": None, "total": 2_000, "count": 1},
+        {"type": "in", "reason": 123, "total": 1_000, "count": 1},
+        {"type": "out", "reason": "Saldo Inicial", "total": 4_000, "count": 1},
+    ]
+    col = ShiftCashMovementsCollection.__new__(ShiftCashMovementsCollection)
+    monkeypatch.setattr(
+        col,
+        "_collection",
+        _FakeCollection(shift_rows),
+        raising=False,
+    )
+
+    aggregated = await col.get_type_totals_by_shift("shift-1")
+    assert "$regexReplace" not in str(captured_pipelines[0])
+    assert "$addFields" not in str(captured_pipelines[0])
+
+    cash_in, cash_out, initial_total, initial_count = (
+        cash_movement_totals_from_aggregation(aggregated)
+    )
+    assert initial_total == 15_000
+    assert initial_count == 2
+    assert cash_in == 21_000
+    assert cash_out == 4_000
+
+    user_rows = [
+        {
+            "userId": "u1",
+            "type": "in",
+            "reason": "SALDO INICIAL",
+            "total": 8_000,
+            "count": 1,
+        },
+        {
+            "userId": "u1",
+            "type": "in",
+            "reason": "Venta menor",
+            "total": 2_500,
+            "count": 1,
+        },
+    ]
+    monkeypatch.setattr(
+        col,
+        "_collection",
+        _FakeCollection(user_rows),
+        raising=False,
+    )
+
+    by_user = await col.get_type_totals_by_users_and_date("b1", ["u1"], 0, 100)
+    assert "$regexReplace" not in str(captured_pipelines[1])
+    assert {
+        "userId": "u1",
+        "type": "in",
+        "isOpeningBalance": True,
+        "total": 8_000,
+        "count": 1,
+    } in by_user
+    assert {
+        "userId": "u1",
+        "type": "in",
+        "isOpeningBalance": False,
+        "total": 2_500,
+        "count": 1,
+    } in by_user

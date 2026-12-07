@@ -2,35 +2,54 @@ from typing import Any
 
 from pymongo import IndexModel, ReturnDocument
 
+from kardex.core.shift_register.shift_totals import is_opening_balance_reason
 from kardex.services import BaseMongoCollection
 
-OPENING_BALANCE_REASON = "saldo inicial"
+
+def _is_opening_balance_row(movement_type: Any, reason: Any) -> bool:
+    return (
+        movement_type == "in"
+        and isinstance(reason, str)
+        and is_opening_balance_reason(reason)
+    )
 
 
-def _opening_balance_expression() -> dict[str, Any]:
-    """Expresión Mongo equivalente a `is_opening_balance_reason`.
+def _regroup_movement_totals(
+    raw_rows: list[dict[str, Any]], *, include_user_id: bool
+) -> list[dict[str, Any]]:
+    """Reagrupa totales por `(type, isOpeningBalance)` en Python.
 
-    Normaliza `reason` con `$ifNull`, colapsa espacios internos con
-    `$regexReplace`, recorta extremos con `$trim` y compara en minúsculas.
+    Evita depender de operadores de agregación recientes (como `$regexReplace`)
+    y tolera valores nulos o no-string en `reason`.
     """
-    normalized_reason = {
-        "$trim": {
-            "input": {
-                "$regexReplace": {
-                    "input": {"$ifNull": ["$reason", ""]},
-                    "regex": r"\s+",
-                    "replacement": " ",
-                }
+    grouped: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for row in raw_rows:
+        movement_type = row.get("type")
+        is_opening = _is_opening_balance_row(movement_type, row.get("reason"))
+        if include_user_id:
+            user_id = row.get("userId")
+            key: tuple[Any, ...] = (user_id, movement_type, is_opening)
+            template: dict[str, Any] = {
+                "userId": user_id,
+                "type": movement_type,
+                "isOpeningBalance": is_opening,
+                "total": 0,
+                "count": 0,
             }
-        }
-    }
+        else:
+            key = (movement_type, is_opening)
+            template = {
+                "type": movement_type,
+                "isOpeningBalance": is_opening,
+                "total": 0,
+                "count": 0,
+            }
 
-    return {
-        "$and": [
-            {"$eq": ["$type", "in"]},
-            {"$eq": [{"$toLower": normalized_reason}, OPENING_BALANCE_REASON]},
-        ]
-    }
+        bucket = grouped.setdefault(key, template)
+        bucket["total"] += int(row.get("total") or 0)
+        bucket["count"] += int(row.get("count") or 0)
+
+    return list(grouped.values())
 
 
 class ShiftCashMovementsCollection(BaseMongoCollection):
@@ -107,13 +126,12 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
                     "isDeleted": {"$ne": True},
                 }
             },
-            {"$addFields": {"isOpeningBalance": _opening_balance_expression()}},
             {
                 "$group": {
                     "_id": {
                         "userId": "$createdBy.id",
                         "type": "$type",
-                        "isOpeningBalance": "$isOpeningBalance",
+                        "reason": "$reason",
                     },
                     "total": {"$sum": "$amount"},
                     "count": {"$sum": 1},
@@ -124,7 +142,7 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
                     "_id": 0,
                     "userId": "$_id.userId",
                     "type": "$_id.type",
-                    "isOpeningBalance": "$_id.isOpeningBalance",
+                    "reason": "$_id.reason",
                     "total": 1,
                     "count": 1,
                 }
@@ -135,7 +153,7 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
         results = await cursor.to_list(length=None)
         await cursor.close()
 
-        return results
+        return _regroup_movement_totals(results, include_user_id=True)
 
     async def fetch_shift_cash_movement_by_id(
         self, movement_id: str, session: Any = None
@@ -182,12 +200,11 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
 
         pipeline = [
             {"$match": {"shiftId": shift_id, "isDeleted": {"$ne": True}}},
-            {"$addFields": {"isOpeningBalance": _opening_balance_expression()}},
             {
                 "$group": {
                     "_id": {
                         "type": "$type",
-                        "isOpeningBalance": "$isOpeningBalance",
+                        "reason": "$reason",
                     },
                     "total": {"$sum": "$amount"},
                     "count": {"$sum": 1},
@@ -197,7 +214,7 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
                 "$project": {
                     "_id": 0,
                     "type": "$_id.type",
-                    "isOpeningBalance": "$_id.isOpeningBalance",
+                    "reason": "$_id.reason",
                     "total": 1,
                     "count": 1,
                 }
@@ -208,7 +225,7 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
         results = await cursor.to_list(length=None)
         await cursor.close()
 
-        return results
+        return _regroup_movement_totals(results, include_user_id=False)
 
     async def create_indexes(self):
         collection = self._collection
