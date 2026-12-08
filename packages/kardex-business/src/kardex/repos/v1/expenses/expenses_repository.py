@@ -179,7 +179,7 @@ class ExpensesRepository:
         self,
         start_date: int,
         end_date: int,
-        branch_id: str,
+        branch_id: str | list[str] | None = None,
         user_id: str | None = None,
     ) -> ExpenseTotals:
         result = await self.expenses_ds.get_expenses_totals_in_range(

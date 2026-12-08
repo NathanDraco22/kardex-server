@@ -8,6 +8,7 @@ CashMovementType = Literal["in", "out"]
 class ShiftCashMovementFilterParams(BaseFilterParams):
     shiftId: str | None = None
     branchId: str | None = None
+    branchIds: list[str] | None = None
     type: CashMovementType | None = None
     createdBy: str | None = None
     startDate: int | None = None

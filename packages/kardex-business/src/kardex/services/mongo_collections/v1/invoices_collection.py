@@ -564,11 +564,24 @@ class InvoicesCollection(BaseMongoCollection):
 
         start_date = kwargs.pop("startDate", None)
         end_date = kwargs.pop("endDate", None)
+        branch_ids = kwargs.pop("branchIds", None)
+        kwargs.pop("includeBranchBreakdown", None)
 
         query = kwargs
 
         if not start_date or not end_date:
             return []
+
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         query["createdAt"] = {"$gte": start_date, "$lte": end_date}
 

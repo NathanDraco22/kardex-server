@@ -15,6 +15,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)
@@ -61,6 +73,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         if kwargs.get("startDate") and kwargs.get("endDate"):
             query["createdAt"] = {
@@ -254,6 +278,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         if kwargs.get("paymentMethod"):
             query["paymentMethod"] = kwargs.get("paymentMethod")
@@ -568,6 +604,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)

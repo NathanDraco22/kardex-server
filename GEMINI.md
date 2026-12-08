@@ -1,5 +1,28 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-08 (Reporte de Ventas y Flujos Multisucursal en `/reports/total-results-by-date-range`)
+### Objetivo
+Extender `GET /api/v1/reports/total-results-by-date-range` para soportar consultas multisucursal (`branchIds` o todas las sucursales cuando se omite `branchId`) y devolver opcionalmente el desglose resumido por sucursal (`branchBreakdown`) manteniendo retrocompatibilidad con `branchId`.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/repos/v1/common/filter_params/`**:
+  - `report_filter_params.py`: `TotalsFilterParams.branchId` pasa a `str | None = None` y se agregan `branchIds: str | None = None` e `includeBranchBreakdown: bool = False`.
+  - `invoice_filter_params.py`, `receipt_filter_params.py`, `shift_cash_movement_filter_params.py`: agregado `branchIds: list[str] | None = None`.
+- **Colecciones, DataSources y Repositorios**:
+  - `query_builder.py`, `invoices_collection.py`, `receipts_collection.py`, `shift_cash_movements_collection.py`: soporte para `branchIds` (`{"$in": ...}`).
+  - `expenses`, `devolutions`, `credit_notes` (collection/datasource/repository): `branch_id: str | list[str] | None = None`.
+- **`app/api/v1/reports/responses.py` & `reports_controller.py`**:
+  - Nuevo modelo `BranchTotalsSummary` y `TotalsResult.branchBreakdown` (`TotalsResult.branchId: str | None = None`).
+  - `ReportsController._resolve_branch_target` y `_build_branch_breakdown` calculan en paralelo los totales por sucursal (ventas contado/crédito, abonos, gastos, movimientos de caja, devoluciones, notas de crédito y flujo neto de caja).
+- **`test/test_reports_multi_branch.py`**:
+  - Pruebas unitarias para `branchId` único, `branchIds` múltiples con `includeBranchBreakdown=True` y consulta global sin filtro de sucursal.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_reports_multi_branch.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_reports_multi_branch.py -q`: `3 passed`.
+
 ## Fecha: 2026-12-07 (Fix Error 500 en preview de cierre de turno por `$regexReplace`)
 ### Objetivo
 Resolver el error 500 (`pymongo.errors.OperationFailure: Unrecognized expression '$regexReplace'`, código 168) al consultar `GET /api/v1/shifts/{shift_id}/preview` en servidores con versiones de MongoDB anteriores a 4.4.

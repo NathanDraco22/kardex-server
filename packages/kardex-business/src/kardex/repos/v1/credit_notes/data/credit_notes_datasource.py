@@ -62,7 +62,7 @@ class CreditNotesDataSource:
 
     async def get_amount_totals_by_user_and_date(
         self,
-        branch_id: str,
+        branch_id: str | list[str] | None,
         user_id: str | None,
         start_date: int,
         end_date: int,

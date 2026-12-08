@@ -252,7 +252,7 @@ class CreditNotesCollection(BaseMongoCollection):
 
     async def get_amount_totals_by_user_and_date(
         self,
-        branch_id: str,
+        branch_id: str | list[str] | None,
         user_id: str | None,
         start_date: int,
         end_date: int,
@@ -260,11 +260,15 @@ class CreditNotesCollection(BaseMongoCollection):
         collection = self._collection
 
         match_query: dict[str, Any] = {
-            "branchId": branch_id,
             "type": "amount",
             "status": {"$in": ["approved", "confirmed", "applied"]},
             "createdAt": {"$gte": start_date, "$lte": end_date},
         }
+        if isinstance(branch_id, list):
+            if branch_id:
+                match_query["branchId"] = {"$in": branch_id}
+        elif branch_id is not None:
+            match_query["branchId"] = branch_id
         if user_id is not None:
             match_query["createdBy.id"] = user_id
 

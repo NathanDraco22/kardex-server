@@ -5,7 +5,9 @@ class ReportFilterParams(BaseModel):
     endDate: int
 
 class TotalsFilterParams(BaseModel):
-    branchId: str
+    branchId: str | None = None
+    branchIds: str | None = None
     startDate: int
     endDate: int
     userId: str | None = None
+    includeBranchBreakdown: bool = False
