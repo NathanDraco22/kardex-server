@@ -18,6 +18,7 @@ from .exit_docs_collection import ExitDocsCollection
 from .expiration_logs_collection import ExpirationLogsCollection
 from .expense_categories_collection import ExpenseCategoriesCollection
 from .expenses_collection import ExpensesCollection
+from .fiscal_authorizations_collection import FiscalAuthorizationsCollection
 from .integrations_collection import IntegrationsCollection
 from .invoice_cancellation_requests_collection import (
     InvoiceCancellationRequestsCollection,
@@ -71,6 +72,7 @@ __all__ = [
     "ExpirationLogsCollection",
     "ExpenseCategoriesCollection",
     "ExpensesCollection",
+    "FiscalAuthorizationsCollection",
     "IntegrationsCollection",
     "InvoiceCancellationRequestsCollection",
     "InvoicesCollection",

@@ -26,6 +26,7 @@ from kardex.services.mongo_collections.v1 import (
     OrdersCollection,
 )
 
+from kardex.core.fiscal import FiscalProvider, NoOpFiscalProvider
 from kardex.core.policies import InvoiceRoundingPolicy
 from kardex.core.invoice_register.process_mixed_payment import (
     ensure_mixed_payments_enabled,
@@ -206,7 +207,10 @@ def normalize_invoice_discounts(
 
 
 async def process_invoice(
-    create_invoice: CreateInvoice, *, round_up: bool = False
+    create_invoice: CreateInvoice,
+    *,
+    round_up: bool = False,
+    fiscal_provider: FiscalProvider | None = None,
 ) -> tuple[InvoiceInDb, ClientInDb]:
     mongo_client = MongoService().client
 
@@ -241,6 +245,8 @@ async def process_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
+            provider = fiscal_provider or NoOpFiscalProvider()
+            await provider.prepare_before_issue(create_invoice, session=session)
             mixed_decision = validate_mixed_payment(
                 payment_type=create_invoice.paymentType,
                 total=create_invoice.total,
@@ -280,6 +286,7 @@ async def process_invoice(
                 new_invoice_data, session=session
             )
             new_invoice_in_db = InvoiceInDb.model_validate(new_invoice_data)
+            await provider.commit_after_save(new_invoice_in_db, session=session)
 
             # ==========================================
             # 4. ACTUALIZAR PEDIDO (USANDO TU MÉTODO EXISTENTE)
@@ -343,7 +350,10 @@ async def process_invoice(
 
 
 async def process_anon_invoice(
-    create_invoice: CreateInvoice, *, round_up: bool = False
+    create_invoice: CreateInvoice,
+    *,
+    round_up: bool = False,
+    fiscal_provider: FiscalProvider | None = None,
 ) -> tuple[InvoiceInDb, list[ProductAccountInDb]]:
     """
     Procesa una factura anónima (venta de mostrador) utilizando el motor de inventario unificado.
@@ -373,6 +383,8 @@ async def process_anon_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
+            provider = fiscal_provider or NoOpFiscalProvider()
+            await provider.prepare_before_issue(create_invoice, session=session)
             mixed_decision = validate_mixed_payment(
                 payment_type=create_invoice.paymentType,
                 total=create_invoice.total,
@@ -406,6 +418,7 @@ async def process_anon_invoice(
             )
 
             new_invoice_in_db = InvoiceInDb.model_validate(insert_result)
+            await provider.commit_after_save(new_invoice_in_db, session=session)
 
             if new_invoice_in_db.paymentType == "mixed":
                 await process_mixed_payment(

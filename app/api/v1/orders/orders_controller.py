@@ -23,6 +23,8 @@ from kardex.repos.v1.orders import (
 from responses.v1 import ListResponse
 from kardex.repos.v1.common.filter_params import OrderFilterParams
 from kardex.repos.v1.common.models import (
+    ClientInfo,
+    InvoiceFiscalData,
     PaymentDetail,
     PaymentType,
     ProductStockDemand,
@@ -73,6 +75,8 @@ class OrdersController:
         payment_type: PaymentType | None = None,
         bank_reference: str | None = None,
         payment_detail: PaymentDetail | None = None,
+        fiscal_data: InvoiceFiscalData | None = None,
+        client_info: ClientInfo | None = None,
     ) -> tuple[InvoiceInDb, OrderInDb]:
         order = await self.orders_repo.get_order_by_id(order_id)
 
@@ -145,7 +149,7 @@ class OrdersController:
         create_invoice = CreateInvoice(
             branchId=order.branchId,
             clientId=order.clientId,
-            clientInfo=order.clientInfo,
+            clientInfo=client_info if client_info is not None else order.clientInfo,
             orderNumber=order.docNumber,
             orderInfo=OrderInfo(
                 id=order.id,
@@ -165,6 +169,7 @@ class OrdersController:
             createdBy=order.createdBy,
             invoicedBy=invoiced_by,
             shiftId=target_shift_id,
+            fiscalData=fiscal_data,
         )
 
         res, _ = await self.invoice_register.regis_invoice(create_invoice)

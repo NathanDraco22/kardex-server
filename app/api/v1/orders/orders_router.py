@@ -1,7 +1,13 @@
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from kardex.repos.v1.orders import CreateOrder, UpdateOrder, OrderInDb
-from kardex.repos.v1.common.models import ProductStockDemand, PaymentDetail, PaymentType
+from kardex.repos.v1.common.models import (
+    ClientInfo,
+    InvoiceFiscalData,
+    PaymentDetail,
+    PaymentType,
+    ProductStockDemand,
+)
 from kardex.repos.v1.common.models.invoice_product_sale import ProductSalesTotal
 from responses.v1 import ListResponse
 
@@ -28,6 +34,8 @@ class ConvertOrderToInvoiceRequest(BaseModel):
     paymentType: PaymentType | None = None
     bankReference: str | None = None
     paymentDetail: PaymentDetail | None = None
+    fiscalData: InvoiceFiscalData | None = None
+    clientInfo: ClientInfo | None = None
 
 
 @orders_router.post("/make-invoice/{order_id}")
@@ -44,6 +52,8 @@ async def convert_order_to_invoice(
         payment_type=body.paymentType if body is not None else None,
         bank_reference=body.bankReference if body is not None else None,
         payment_detail=body.paymentDetail if body is not None else None,
+        fiscal_data=body.fiscalData if body is not None else None,
+        client_info=body.clientInfo if body is not None else None,
     )
     return ConvertOrderToInvoiceResponse(invoice=invoice, order=order)
 

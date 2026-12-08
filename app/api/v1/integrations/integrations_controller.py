@@ -49,6 +49,12 @@ class IntegrationsController:
     async def send_telegram_test_message(self) -> None:
         await AppNotifier().notify_test_message()
 
+    async def send_mattermost_test_message(self) -> None:
+        await AppNotifier().notify_test_message("mattermost")
+
+    async def send_discord_test_message(self) -> None:
+        await AppNotifier().notify_test_message("discord")
+
 
 integrations_controller = IntegrationsController(
     integrations_repo=IntegrationsRepository(

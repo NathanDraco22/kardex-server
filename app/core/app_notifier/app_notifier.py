@@ -1,14 +1,21 @@
+import asyncio
+import logging
 from datetime import datetime
 
 from typing import Self, Literal
-from services import TelegramService
+from core.app_notifier.message_formatter import to_standard_markdown
+from services import DiscordService, MattermostService, TelegramService
 
 from kardex.tools.integration_tool import IntegrationTool
 from kardex.repos.v1.daily_summaries import DailySummaryInDb
 from kardex.repos.v1.executive_summaries import ExecutiveSummaryInDb
 
 
+logger = logging.getLogger(__name__)
+
 AdjusmentType = Literal["in", "out"]
+ChannelKind = Literal["report", "adjustment"]
+Provider = Literal["telegram", "mattermost", "discord"]
 
 month_es = {
     1: "enero",
@@ -34,33 +41,85 @@ class AppNotifier:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    async def notify_test_message(self) -> None:
+    async def _dispatch(
+        self,
+        channel_kind: ChannelKind,
+        message: str,
+        provider: Provider | None = None,
+    ) -> None:
+        """Envía un mensaje ya construido a los proveedores activos que correspondan."""
         current_integration = await IntegrationTool().get_current_integration()
-        telegram = current_integration.telegram
+        pending_sends = []
 
-        if not telegram.isActive:
+        telegram = current_integration.telegram
+        if provider in (None, "telegram") and telegram.isActive:
+            telegram_channel = (
+                telegram.reportId
+                if channel_kind == "report"
+                else telegram.adjustmentId
+            )
+            if telegram_channel:
+                pending_sends.append(
+                    TelegramService().send_message(telegram_channel, message)
+                )
+
+        mattermost = current_integration.mattermost
+        if provider in (None, "mattermost") and mattermost is not None:
+            if mattermost.isActive:
+                mattermost_channel = (
+                    mattermost.reportId
+                    if channel_kind == "report"
+                    else mattermost.adjustmentId
+                )
+                if mattermost_channel:
+                    pending_sends.append(
+                        MattermostService().send_message(
+                            mattermost.url,
+                            mattermost.botToken,
+                            mattermost_channel,
+                            to_standard_markdown(message),
+                        )
+                    )
+
+        discord = current_integration.discord
+        if provider in (None, "discord") and discord is not None:
+            if discord.isActive:
+                discord_channel = (
+                    discord.reportWebhookUrl
+                    if channel_kind == "report"
+                    else discord.adjustmentWebhookUrl
+                )
+                if discord_channel:
+                    pending_sends.append(
+                        DiscordService().send_message(
+                            discord_channel,
+                            to_standard_markdown(message),
+                        )
+                    )
+
+        if not pending_sends:
             return
 
-        test_channel = telegram.reportId
+        results = await asyncio.gather(*pending_sends, return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                logger.warning(
+                    "Fallo al enviar notificación: %s", type(result).__name__
+                )
 
+    async def notify_test_message(
+        self, provider: Provider = "telegram"
+    ) -> None:
         message = """Hola 👋, soy un bot 🤖
 mi deber es enviarte mensajes, darte informacion y alertas
 sera un placer trabajar contigo.
 """
 
-        await TelegramService().send_message(test_channel, message)
+        await self._dispatch("report", message, provider=provider)
 
     async def notify_adjustments(
         self, branch_name: str, document: str, type: AdjusmentType, author: str
     ) -> None:
-        current_integration = await IntegrationTool().get_current_integration()
-        telegram = current_integration.telegram
-
-        if not telegram.isActive:
-            return
-
-        adjustments_channel = telegram.adjustmentId
-
         adjust_type_label: str
 
         match type:
@@ -70,17 +129,9 @@ sera un placer trabajar contigo.
                 adjust_type_label = "Salida ↗️"
 
         message = f"⚠️ *Ajuste de Inventario* ⚠️\n\n📦 *{branch_name}* \n📄 documento: *{document}*\ntipo: *{adjust_type_label}*\nAutor: *{author}*"
-        await TelegramService().send_message(adjustments_channel, message)
+        await self._dispatch("adjustment", message)
 
     async def notify_daily_report(self, daily_summary: DailySummaryInDb) -> None:
-        current_integration = await IntegrationTool().get_current_integration()
-        telegram = current_integration.telegram
-
-        if not telegram.isActive:
-            return
-
-        report_channel = telegram.reportId
-
         utility = daily_summary.total - daily_summary.totalCost
         ingreso_caja = daily_summary.cashSales + daily_summary.totalReceiptCash
 
@@ -111,17 +162,11 @@ Resultados para {formatted_datetime}
 ⚠️ Nuevas Cuentas por Cobrar: {(daily_summary.totalOwed / 100):,.2f}
 """
 
-        await TelegramService().send_message(report_channel, message)
+        await self._dispatch("report", message)
 
     async def notify_executive_report(
         self, executive_summary: ExecutiveSummaryInDb
     ) -> None:
-        current_integration = await IntegrationTool().get_current_integration()
-        telegram = current_integration.telegram
-
-        if not telegram.isActive:
-            return
-
         title_type: str
 
         match executive_summary.type:
@@ -142,8 +187,6 @@ Resultados para {formatted_datetime}
         utility = executive_summary.salesTotal - executive_summary.salesTotalCost
         ingreso_caja = executive_summary.cashSales + executive_summary.totalReceiptCash
         expenses_owed = executive_summary.expensesTotal - executive_summary.expensesPaid
-
-        report_channel = telegram.reportId
 
         message = f"""*Reporte {title_type}*
 Periodo: {date_range}
@@ -172,4 +215,4 @@ Periodo: {date_range}
   └ Pendiente (Por Pagar): {(expenses_owed / 100):,.2f}
 """
 
-        await TelegramService().send_message(report_channel, message)
+        await self._dispatch("report", message)

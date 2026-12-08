@@ -95,7 +95,7 @@ class ProductsCollection(BaseMongoCollection):
             only_inventory=only_inventory,
         )
         cursor = collection.find(match_query)
-        cursor = cursor.sort("name", 1).skip(offset).limit(limit)
+        cursor = cursor.sort([("name", 1), ("id", 1)]).skip(offset).limit(limit)
 
         result = await cursor.to_list(length=None)
         await cursor.close()

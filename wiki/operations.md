@@ -69,6 +69,8 @@ El contenedor trabaja en `/home/server/app` y ejecuta
 | `TELEGRAM_CHAT_ID` | `""` | Chat destino de notificaciones. |
 
 > Los defaults de `JWT_SECRET` y `MONGO_URL` son de desarrollo. Nunca los uses tal cual en producción.
+>
+> **Mattermost no usa variables de entorno.** Su `url`, `botToken` y canales (`reportId`, `adjustmentId`) se guardan en el subdocumento `mattermost` del documento `Integrations` y se editan desde la pantalla de Integraciones de la app. El token se devuelve completo en `GET /integrations` (pantalla administrativa), pero no se registra en logs ni en mensajes de error.
 
 ---
 

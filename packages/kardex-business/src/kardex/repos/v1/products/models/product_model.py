@@ -1,3 +1,6 @@
+from typing import Any
+
+from kardex.repos.v1.common.models.fiscal_models import ProductTaxCategory
 from kardex.repos.v1.common.models.sale_item import ProductType
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.repos.v1.product_sale_profiles import ProductSaleProfileInDb
@@ -53,6 +56,9 @@ class BaseProduct(BaseModel):
     trackExpirationAndBatchInInvoice: bool = False
     trackUniqueIdInSale: bool = False
     priceConditions: list[PriceCondition] = []
+    taxCategory: ProductTaxCategory = "taxed"
+    customTaxRate: float | None = Field(default=None, ge=0, le=100)
+    fiscalProps: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("priceConditions")
     @classmethod
@@ -119,6 +125,9 @@ class UpdateProduct(BaseModel):
     trackExpirationAndBatchInInvoice: bool | None = None
     trackUniqueIdInSale: bool | None = None
     priceConditions: list[PriceCondition] | None = None
+    taxCategory: ProductTaxCategory | None = None
+    customTaxRate: float | None = Field(default=None, ge=0, le=100)
+    fiscalProps: dict[str, Any] | None = None
 
     @field_validator("priceConditions")
     @classmethod

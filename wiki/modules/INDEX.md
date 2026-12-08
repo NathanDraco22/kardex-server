@@ -183,7 +183,7 @@ real de `services/mongo_collections/v1/`.
 | `api_keys` | `/api-keys` | `api_keys` | `ApiKeys` | — | JWT | — |
 | `app_settings` | `/app-settings` | `app_settings` | `AppSettings` | `default_values` | JWT + settings | [app_settings.md](./app_settings.md) |
 | `core_settings` | `/core-settings` | `core_settings` | `CoreSettings` | — | **Super** | — |
-| `integrations` | `/integrations` | `integrations` | `Integrations` | — | ⚠ | — |
+| `integrations` | `/integrations` | `integrations` | `Integrations` | — | JWT + settings | — |
 | `imports` | `/imports` | — (escribe en otros repos) | `Products` / `Clients` / `Suppliers` / `ProductAccounts` | `imports` | JWT | — |
 
 **Endpoints clave**
@@ -194,7 +194,7 @@ real de `services/mongo_collections/v1/`.
 - `POST /api-keys`, `PATCH /api-keys/{id}/toggle`, `DELETE /api-keys/{id}`.
 - `GET /app-settings/current` (público de arranque); `POST /app-settings`, `GET /app-settings`, `GET /app-settings/{id}`, `PATCH /app-settings/{id}` y `DELETE /app-settings/{id}` exigen JWT + módulo `settings`/Admin/root.
 - `POST /imports/preview?type=...`, `POST /imports/init-inventory`, `/imports/inventory`, `/imports/clients`, `/imports/suppliers`.
-- `POST /integrations/telegram/test`.
+- `POST /integrations/telegram/test`, `POST /integrations/mattermost/test`, `POST /integrations/discord/test`.
 
 **Notas de dominio**
 
@@ -202,6 +202,8 @@ real de `services/mongo_collections/v1/`.
 - `auths/login` debe ser público por diseño; no lo "arregles" agregando JWT al router.
 - Las importaciones de inventario usan la sucursal virtual `0000-<branchId>` para el inventario inicial.
 - `core_settings` exige super-token: es configuración de plataforma, no de negocio.
+- `integrations` guarda un único documento por tenant con subdocumentos independientes `telegram`, `mattermost` y `discord` (cada uno con su `isActive`; Telegram y Mattermost usan canales `reportId`/`adjustmentId`, y, además, Mattermost guarda `url`/`botToken` y Discord dos webhooks `reportWebhookUrl`/`adjustmentWebhookUrl`). Los tres proveedores pueden estar activos a la vez y la configuración se edita desde la pantalla de Integraciones; **no** se usan variables de entorno para Mattermost ni Discord.
+- Todo el router de `integrations` exige `require_settings_access` (módulo Configuraciones), porque devuelve el `botToken` de Mattermost y los webhooks completos de Discord. Tanto el token como los webhooks nunca se registran en logs ni en mensajes de error.
 
 ---
 

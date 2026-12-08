@@ -2,8 +2,9 @@ from typing import Literal
 from pydantic import BaseModel, model_validator
 
 from kardex.repos.v1.common.models import (
-    SaleItem,
     ClientInfo,
+    InvoiceFiscalData,
+    SaleItem,
     UserInfo,
     validate_sale_item_tracking,
 )
@@ -41,8 +42,10 @@ class BaseCreditNote(BaseModel):
     appliedReceiptId: str | None = None
     appliedReceiptDocNumber: str | None = None
     appliedAt: int | None = None
+    fiscalData: InvoiceFiscalData | None = None
     idempotencyKey: str | None = None
     shiftId: str | None = None
+    fiscalData: InvoiceFiscalData | None = None
 
 
 class CreateCreditNote(BaseCreditNote):
@@ -71,6 +74,7 @@ class UpdateCreditNote(BaseModel):
     appliedReceiptId: str | None = None
     appliedReceiptDocNumber: str | None = None
     appliedAt: int | None = None
+    fiscalData: InvoiceFiscalData | None = None
 
 
 class CreditNoteInDb(BaseCreditNote):

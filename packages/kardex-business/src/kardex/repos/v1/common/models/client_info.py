@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 
 class ClientInfo(BaseModel):
@@ -9,3 +11,4 @@ class ClientInfo(BaseModel):
     address: str | None = None
     location: str | None = None
     email: str | None = None
+    fiscalProps: dict[str, Any] = Field(default_factory=dict)

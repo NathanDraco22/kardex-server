@@ -721,6 +721,10 @@ async def test_approve_credit_note_skips_stock_return_for_service():
     acc_col.update_product_account_balance_data = AsyncMock()
     tx_col = MagicMock()
     tx_col.create_many_product_transactions_with_session = AsyncMock()
+    settings_mock = MagicMock()
+    settings_mock.fiscal = None
+    settings_repo = MagicMock()
+    settings_repo.get_current_app_settings = AsyncMock(return_value=settings_mock)
 
     with (
         patch(
@@ -737,6 +741,10 @@ async def test_approve_credit_note_skips_stock_return_for_service():
         patch(
             "kardex.core.credit_note_register.approve_credit_note.ProductTransactionsCollection.get_instance",
             return_value=tx_col,
+        ),
+        patch(
+            "kardex.core.credit_note_register.approve_credit_note.AppSettingsRepository.get_instance",
+            return_value=settings_repo,
         ),
         patch(
             "kardex.core.credit_note_register.approve_credit_note.fetch_product_types_map",

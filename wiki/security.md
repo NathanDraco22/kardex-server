@@ -97,11 +97,12 @@ Al día de hoy, estos módulos **no** declaran `dependencies=[Depends(...)]` en 
 | `exports` | Exportación de listas de precio sin guard de router. |
 | `reports` | Reportes sin guard de router. |
 | `user_roles` | Roles y permisos sin guard de router. |
-| `integrations` | Integraciones (Telegram) sin guard de router. |
 
 > ⚠️ Esto se verificó a nivel de `APIRouter`. **No implica que los endpoints sean públicos intencionalmente.** Antes de consumir o exponer uno, revisa el endpoint concreto y confirma con el equipo. Si vas a modificar uno de estos módulos, considera añadir `auth_middleware` como parte del cambio (salvo `auths/login`).
 >
 > **Excepción reciente:** `app_settings` ya no está en la lista. `GET /app-settings/current` sigue siendo público para el arranque de la app (login, tema y logo), pero `POST`, `GET` de listado/por id, `PATCH` y `DELETE` exigen `require_settings_access` (autenticación + módulo `settings`/rol Admin).
+>
+> **Excepción reciente:** `integrations` tampoco está en la lista. Todo su router declara `dependencies=[Depends(require_settings_access)]` (mismo guard que Configuraciones), porque expone el `botToken` de Mattermost y los webhooks completos de Discord. Esos secretos solo se devuelven en `GET /integrations` a usuarios con acceso a Configuraciones y nunca se registran en logs ni en mensajes de error.
 
 ---
 
@@ -131,6 +132,7 @@ Checklist:
 ## 6. Notas específicas
 
 - **BI (`/bi`):** se autentica con API Key porque lo consume Power BI, no un usuario de la app.
+- **Integraciones (`/integrations`):** el `botToken` de Mattermost y los webhooks de Discord (`reportWebhookUrl`, `adjustmentWebhookUrl`) son secretos. Se devuelven completos solo en `GET /integrations` bajo `require_settings_access`, nunca se loguean (ni completos ni parciales) y no deben incluirse en mensajes de error.
 - **Core settings (`/core-settings`):** exige super-token; es configuración de plataforma, no de negocio.
 - **CORS:** `app/main.py` permite `allow_origins=["*"]`. Si el despliegue lo requiere, restringir antes de producción.
 - **OpenAPI:** se oculta con `MODE=PROD` (`openapi_url=None`).
