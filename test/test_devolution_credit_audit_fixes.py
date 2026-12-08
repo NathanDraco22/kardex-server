@@ -236,6 +236,9 @@ def test_process_receipt_rejects_invalid_applied_devolution(
         "CounterManager",
         lambda: SimpleNamespace(next_receipt_number=AsyncMock(return_value="REC-001")),
     )
+    monkeypatch.setattr(
+        proc_rec_mod, "resolve_receipt_bank_account", AsyncMock()
+    )
 
     with pytest.raises(InvalidOperation, match=expected_match):
         asyncio.run(proc_rec_mod.process_receipt(receipt))
@@ -295,6 +298,9 @@ def test_process_receipt_rejects_invoice_with_open_devolution(monkeypatch):
         proc_rec_mod,
         "CounterManager",
         lambda: SimpleNamespace(next_receipt_number=AsyncMock(return_value="REC-001")),
+    )
+    monkeypatch.setattr(
+        proc_rec_mod, "resolve_receipt_bank_account", AsyncMock()
     )
 
     with pytest.raises(InvalidOperation, match="pendiente de confirmar"):
