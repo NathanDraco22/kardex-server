@@ -257,7 +257,7 @@ class DevolutionsCollection(BaseMongoCollection):
 
     async def get_confirmed_totals_by_user_and_date(
         self,
-        branch_id: str,
+        branch_id: str | list[str] | None,
         user_id: str | None,
         start_date: int,
         end_date: int,
@@ -265,11 +265,15 @@ class DevolutionsCollection(BaseMongoCollection):
         collection = self._collection
 
         match_query: dict[str, Any] = {
-            "branchId": branch_id,
             "status": "confirmed",
             "originalInvoicePaymentType": {"$ne": "credit"},
             "createdAt": {"$gte": start_date, "$lte": end_date},
         }
+        if isinstance(branch_id, list):
+            if branch_id:
+                match_query["branchId"] = {"$in": branch_id}
+        elif branch_id is not None:
+            match_query["branchId"] = branch_id
         if user_id is not None:
             match_query["createdBy.id"] = user_id
 

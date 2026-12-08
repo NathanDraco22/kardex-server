@@ -11,15 +11,25 @@ from app.api.v1.composite.composite_router import (
     parse_user_ids,
 )
 from app_middleware.depends.auth_middleware import auth_middleware
+from kardex.repos.v1.app_settings import AppSettingInDb
 
 
-def _build_controller() -> CompositeController:
+def _build_controller(*, use_bank_accounts: bool = False) -> CompositeController:
+    app_settings_tool = MagicMock()
+    app_settings_tool.get_current_app_settings = AsyncMock(
+        return_value=AppSettingInDb(
+            id="Default",
+            createdAt=0,
+            useBankAccounts=use_bank_accounts,
+        )
+    )
     return CompositeController(
         invoices_repo=MagicMock(),
         devolutions_repo=MagicMock(),
         credit_notes_repo=MagicMock(),
         receipts_repo=MagicMock(),
         shift_cash_movements_repo=MagicMock(),
+        app_settings_tool=app_settings_tool,
     )
 
 
@@ -82,6 +92,12 @@ async def test_users_cash_arqueo_combines_rows_and_zero_fills_missing_users() ->
     )
     credit_notes_repo.get_amount_totals_by_users_and_date = AsyncMock(
         return_value=[{"userId": "u-1", "total": 100, "count": 1}]
+    )
+    invoices_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[]
+    )
+    receipts_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[]
     )
 
     result = await controller.get_users_cash_arqueo(
@@ -183,3 +199,185 @@ def test_composite_router_requires_authentication() -> None:
     ]
 
     assert auth_middleware in dependencies
+
+
+@pytest.mark.asyncio
+async def test_users_cash_arqueo_bank_breakdown_use_bank_accounts_true() -> None:
+    controller = _build_controller(use_bank_accounts=True)
+    invoices_repo = _repo(controller, "invoices_repo")
+    receipts_repo = _repo(controller, "receipts_repo")
+    movements_repo = _repo(controller, "shift_cash_movements_repo")
+    devolutions_repo = _repo(controller, "devolutions_repo")
+    credit_notes_repo = _repo(controller, "credit_notes_repo")
+
+    invoices_repo.get_payment_totals_by_users_and_date = AsyncMock(return_value=[])
+    receipts_repo.get_cash_totals_by_users_and_date = AsyncMock(return_value=[])
+    receipts_repo.get_mixed_card_transfer_totals_by_users_and_date = AsyncMock(
+        return_value=[]
+    )
+    movements_repo.get_type_totals_by_users_and_date = AsyncMock(return_value=[])
+    devolutions_repo.get_confirmed_totals_by_users_and_date = AsyncMock(return_value=[])
+    credit_notes_repo.get_amount_totals_by_users_and_date = AsyncMock(return_value=[])
+
+    invoices_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[
+            {
+                "userId": "u-1",
+                "method": "card",
+                "bankAccountId": "ba-bac",
+                "bankCode": "HN_BAC",
+                "bankName": "BAC Credomatic Honduras",
+                "accountName": "BAC POS",
+                "bankReference": "IGN",
+                "total": 3_000,
+                "count": 2,
+            },
+            # Documento histórico sin snapshot -> fallback a bankReference
+            {
+                "userId": "u-1",
+                "method": "card",
+                "bankAccountId": None,
+                "bankCode": None,
+                "bankName": None,
+                "accountName": None,
+                "bankReference": "Ficohsa - 4455",
+                "total": 1_200,
+                "count": 1,
+            },
+            {
+                "userId": "u-1",
+                "method": "transfer",
+                "bankAccountId": "ba-other",
+                "bankCode": "OTHER",
+                "bankName": "Cooperativa Sagrada Familia",
+                "accountName": "Cooperativa Sagrada Familia",
+                "bankReference": "",
+                "total": 2_000,
+                "count": 1,
+            },
+        ]
+    )
+    receipts_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[
+            # Se combina con la factura en ba-bac
+            {
+                "userId": "u-1",
+                "method": "card",
+                "bankAccountId": "ba-bac",
+                "bankCode": "HN_BAC",
+                "bankName": "BAC Credomatic Honduras",
+                "accountName": "BAC POS",
+                "bankReference": "",
+                "total": 1_000,
+                "count": 1,
+            },
+            {
+                "userId": "u-1",
+                "method": "transfer",
+                "bankAccountId": None,
+                "bankCode": None,
+                "bankName": None,
+                "accountName": None,
+                "bankReference": "123456",
+                "total": 5_000,
+                "count": 1,
+            },
+        ]
+    )
+
+    result = await controller.get_users_cash_arqueo(
+        branch_id="branch-1",
+        start_date=1,
+        end_date=2,
+        user_ids=["u-1"],
+    )
+
+    user = result.users[0]
+    assert len(user.cardByBank) == 2
+    assert user.cardByBank[0].bankAccountId == "ba-bac"
+    assert user.cardByBank[0].bankCode == "HN_BAC"
+    assert user.cardByBank[0].label == "BAC Credomatic — BAC POS"
+    assert user.cardByBank[0].total == 4_000
+    assert user.cardByBank[0].count == 3
+
+    assert user.cardByBank[1].bankAccountId is None
+    assert user.cardByBank[1].bankCode is None
+    assert user.cardByBank[1].label == "FICOHSA"
+    assert user.cardByBank[1].total == 1_200
+    assert user.cardByBank[1].count == 1
+
+    assert len(user.transferByBank) == 2
+    assert user.transferByBank[0].bankAccountId == "ba-other"
+    assert user.transferByBank[0].bankCode == "OTHER"
+    assert user.transferByBank[0].label == "Cooperativa Sagrada Familia"
+    assert user.transferByBank[0].total == 2_000
+
+    # Aunque "Sin especificar" tenga mayor monto (5_000 > 2_000), queda relegado al final
+    assert user.transferByBank[1].bankAccountId is None
+    assert user.transferByBank[1].label == "Sin especificar"
+    assert user.transferByBank[1].total == 5_000
+
+
+@pytest.mark.asyncio
+async def test_users_cash_arqueo_bank_breakdown_use_bank_accounts_false() -> None:
+    controller = _build_controller(use_bank_accounts=False)
+    invoices_repo = _repo(controller, "invoices_repo")
+    receipts_repo = _repo(controller, "receipts_repo")
+    movements_repo = _repo(controller, "shift_cash_movements_repo")
+    devolutions_repo = _repo(controller, "devolutions_repo")
+    credit_notes_repo = _repo(controller, "credit_notes_repo")
+
+    invoices_repo.get_payment_totals_by_users_and_date = AsyncMock(return_value=[])
+    receipts_repo.get_cash_totals_by_users_and_date = AsyncMock(return_value=[])
+    receipts_repo.get_mixed_card_transfer_totals_by_users_and_date = AsyncMock(
+        return_value=[]
+    )
+    movements_repo.get_type_totals_by_users_and_date = AsyncMock(return_value=[])
+    devolutions_repo.get_confirmed_totals_by_users_and_date = AsyncMock(return_value=[])
+    credit_notes_repo.get_amount_totals_by_users_and_date = AsyncMock(return_value=[])
+
+    invoices_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[
+            {
+                "userId": "u-1",
+                "method": "transfer",
+                "bankAccountId": "ba-bac",
+                "bankCode": "HN_BAC",
+                "bankName": "BAC Credomatic Honduras",
+                "accountName": "BAC POS",
+                "bankReference": "BAC — REF123",
+                "total": 2_500,
+                "count": 2,
+            }
+        ]
+    )
+    receipts_repo.get_card_transfer_bank_breakdown_by_users_and_date = AsyncMock(
+        return_value=[
+            {
+                "userId": "u-1",
+                "method": "transfer",
+                "bankAccountId": None,
+                "bankCode": None,
+                "bankName": None,
+                "accountName": None,
+                "bankReference": "BAC - REF999",
+                "total": 1_000,
+                "count": 1,
+            }
+        ]
+    )
+
+    result = await controller.get_users_cash_arqueo(
+        branch_id="branch-1",
+        start_date=1,
+        end_date=2,
+        user_ids=["u-1"],
+    )
+
+    user = result.users[0]
+    assert len(user.transferByBank) == 1
+    assert user.transferByBank[0].bankAccountId is None
+    assert user.transferByBank[0].bankCode is None
+    assert user.transferByBank[0].label == "BAC"
+    assert user.transferByBank[0].total == 3_500
+    assert user.transferByBank[0].count == 3

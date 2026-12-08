@@ -492,6 +492,65 @@ class InvoicesCollection(BaseMongoCollection):
 
         return results
 
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        """Agrupa facturas de tarjeta o transferencia por usuario, método y banco."""
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": {"$in": ["card", "transfer"]},
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "method": "$paymentType",
+                        "bankAccountId": {
+                            "$ifNull": ["$bankAccountSnapshot.id", "$bankAccountId"]
+                        },
+                        "bankCode": "$bankAccountSnapshot.bankCode",
+                        "bankName": "$bankAccountSnapshot.bankName",
+                        "accountName": "$bankAccountSnapshot.accountName",
+                        "bankReference": "$bankReference",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "method": "$_id.method",
+                    "bankAccountId": "$_id.bankAccountId",
+                    "bankCode": "$_id.bankCode",
+                    "bankName": "$_id.bankName",
+                    "accountName": "$_id.accountName",
+                    "bankReference": "$_id.bankReference",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_invoices_by_payment_type(
         self,
         **kwargs,
@@ -505,11 +564,24 @@ class InvoicesCollection(BaseMongoCollection):
 
         start_date = kwargs.pop("startDate", None)
         end_date = kwargs.pop("endDate", None)
+        branch_ids = kwargs.pop("branchIds", None)
+        kwargs.pop("includeBranchBreakdown", None)
 
         query = kwargs
 
         if not start_date or not end_date:
             return []
+
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         query["createdAt"] = {"$gte": start_date, "$lte": end_date}
 

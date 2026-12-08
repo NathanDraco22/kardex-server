@@ -71,8 +71,11 @@ class ShiftCashMovementsCollection(BaseMongoCollection):
             query["shiftId"] = shift_id
 
         branch_id = kwargs.get("branchId")
+        branch_ids = kwargs.get("branchIds")
         if branch_id:
             query["branchId"] = branch_id
+        elif isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = {"$in": branch_ids}
 
         movement_type = kwargs.get("type")
         if movement_type:

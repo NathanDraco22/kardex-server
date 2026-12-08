@@ -7,6 +7,7 @@ PaymentType = Literal["cash", "credit", "transfer", "card", "check", "other", "m
 class InvoiceFilterParams(BaseFilterParams):
     clientId: str | None = None
     branchId: str | None = None
+    branchIds: list[str] | None = None
     paymentType: PaymentType | None = None
     nePaymentType: PaymentType | None = None
     startDate: int | None = None

@@ -50,6 +50,13 @@ class AppSettingsPolicy:
         return self._settings.useShifts
 
     @property
+    def use_bank_accounts(self) -> bool:
+        """Indica si el uso de cuentas bancarias en pagos está habilitado."""
+        if self._settings is None:
+            return False
+        return self._settings.useBankAccounts
+
+    @property
     def converted_order_shift_policy(self) -> ConvertedOrderShiftPolicy:
         """Resuelve cómo interactúa la conversión de órdenes con los turnos."""
         if self._settings is None or not self._settings.useShifts:

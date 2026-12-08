@@ -6,10 +6,15 @@ class QueryResult:
 
 
 def build_query(date_field: str, **kargs) -> QueryResult:
+    branch_ids = kargs.get("branchIds")
+    branch_filter = kargs.get("branchId")
+    if branch_filter is None and isinstance(branch_ids, list) and branch_ids:
+        branch_filter = {"$in": branch_ids}
+
     query = {
         "clientId": kargs.get("clientId"),
         "supplierId": kargs.get("supplierId"),
-        "branchId": kargs.get("branchId"),
+        "branchId": branch_filter,
         "status": kargs.get("status"),
         "shiftId": kargs.get("shiftId"),
     }

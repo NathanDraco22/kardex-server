@@ -1,5 +1,6 @@
 from typing import Literal
 from pydantic import BaseModel
+from kardex.repos.v1.bank_accounts.models.bank_account_model import BankAccountSnapshot
 from kardex.repos.v1.common.models import ClientInfo, UserInfo, PaymentDetail
 
 PaymentMethod = Literal[
@@ -40,6 +41,8 @@ class BaseReceipt(BaseModel):
     paymentMethod: PaymentMethod
     bankReference: str = ""
     paymentDetail: PaymentDetail | None = None
+    bankAccountId: str | None = None
+    bankAccountSnapshot: BankAccountSnapshot | None = None
     total: int
     createdBy: UserInfo
     shiftId: str | None = None

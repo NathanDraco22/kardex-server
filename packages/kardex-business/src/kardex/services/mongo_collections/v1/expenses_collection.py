@@ -411,7 +411,7 @@ class ExpensesCollection(BaseMongoCollection):
         self,
         start_date: int,
         end_date: int,
-        branch_id: str,
+        branch_id: str | list[str] | None = None,
         user_id: str | None = None,
     ) -> dict[str, Any]:
         collection = self._collection
@@ -419,9 +419,13 @@ class ExpensesCollection(BaseMongoCollection):
         query: dict[str, Any] = {
             "isDeleted": False,
             "isActive": True,
-            "branchId": branch_id,
             "date": {"$gte": start_date, "$lte": end_date},
         }
+        if isinstance(branch_id, list):
+            if branch_id:
+                query["branchId"] = {"$in": branch_id}
+        elif branch_id is not None:
+            query["branchId"] = branch_id
 
         if user_id is not None:
             query["createdBy.id"] = user_id

@@ -28,6 +28,10 @@ from kardex.services.mongo_collections.v1 import (
 
 from kardex.core.fiscal import FiscalProvider, NoOpFiscalProvider
 from kardex.core.policies import InvoiceRoundingPolicy
+from kardex.core.invoice_register.process_bank_accounts import (
+    resolve_invoice_bank_accounts,
+    resolve_use_bank_accounts_flag,
+)
 from kardex.core.invoice_register.process_mixed_payment import (
     ensure_mixed_payments_enabled,
     normalize_mixed_payments,
@@ -211,6 +215,7 @@ async def process_invoice(
     *,
     round_up: bool = False,
     fiscal_provider: FiscalProvider | None = None,
+    use_bank_accounts: bool | None = None,
 ) -> tuple[InvoiceInDb, ClientInDb]:
     mongo_client = MongoService().client
 
@@ -245,8 +250,6 @@ async def process_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
-            provider = fiscal_provider or NoOpFiscalProvider()
-            await provider.prepare_before_issue(create_invoice, session=session)
             mixed_decision = validate_mixed_payment(
                 payment_type=create_invoice.paymentType,
                 total=create_invoice.total,
@@ -258,6 +261,15 @@ async def process_invoice(
                     create_invoice.mixedPayments,
                     mixed_decision,
                 )
+            resolved_use_bank_accounts = await resolve_use_bank_accounts_flag(
+                use_bank_accounts
+            )
+            await resolve_invoice_bank_accounts(
+                create_invoice,
+                use_bank_accounts=resolved_use_bank_accounts,
+            )
+            provider = fiscal_provider or NoOpFiscalProvider()
+            await provider.prepare_before_issue(create_invoice, session=session)
 
             if create_invoice.status == "draft":
                 create_invoice.status = "open"
@@ -354,6 +366,7 @@ async def process_anon_invoice(
     *,
     round_up: bool = False,
     fiscal_provider: FiscalProvider | None = None,
+    use_bank_accounts: bool | None = None,
 ) -> tuple[InvoiceInDb, list[ProductAccountInDb]]:
     """
     Procesa una factura anónima (venta de mostrador) utilizando el motor de inventario unificado.
@@ -383,8 +396,6 @@ async def process_anon_invoice(
             )
 
             normalize_invoice_discounts(create_invoice, round_up=round_up)
-            provider = fiscal_provider or NoOpFiscalProvider()
-            await provider.prepare_before_issue(create_invoice, session=session)
             mixed_decision = validate_mixed_payment(
                 payment_type=create_invoice.paymentType,
                 total=create_invoice.total,
@@ -396,6 +407,15 @@ async def process_anon_invoice(
                     create_invoice.mixedPayments,
                     mixed_decision,
                 )
+            resolved_use_bank_accounts = await resolve_use_bank_accounts_flag(
+                use_bank_accounts
+            )
+            await resolve_invoice_bank_accounts(
+                create_invoice,
+                use_bank_accounts=resolved_use_bank_accounts,
+            )
+            provider = fiscal_provider or NoOpFiscalProvider()
+            await provider.prepare_before_issue(create_invoice, session=session)
 
             # 6. GUARDAR LA FACTURA
             new_invoice_data = create_invoice.model_dump()

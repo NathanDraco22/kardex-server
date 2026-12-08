@@ -63,7 +63,7 @@ class ExpensesDataSource:
         self,
         start_date: int,
         end_date: int,
-        branch_id: str,
+        branch_id: str | list[str] | None = None,
         user_id: str | None = None,
     ) -> dict[str, Any]:
         collection = ExpensesCollection.get_instance()

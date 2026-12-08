@@ -33,6 +33,7 @@ class ConvertOrderToInvoiceRequest(BaseModel):
     shiftId: str | None = None
     paymentType: PaymentType | None = None
     bankReference: str | None = None
+    bankAccountId: str | None = None
     paymentDetail: PaymentDetail | None = None
     fiscalData: InvoiceFiscalData | None = None
     clientInfo: ClientInfo | None = None
@@ -51,6 +52,7 @@ async def convert_order_to_invoice(
         shift_id=body.shiftId if body is not None else None,
         payment_type=body.paymentType if body is not None else None,
         bank_reference=body.bankReference if body is not None else None,
+        bank_account_id=body.bankAccountId if body is not None else None,
         payment_detail=body.paymentDetail if body is not None else None,
         fiscal_data=body.fiscalData if body is not None else None,
         client_info=body.clientInfo if body is not None else None,

@@ -64,6 +64,19 @@ class ReceiptsRepository:
             branch_id, user_ids, start_date, end_date
         )
 
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return (
+            await self.receipts_ds.get_card_transfer_bank_breakdown_by_users_and_date(
+                branch_id, user_ids, start_date, end_date
+            )
+        )
+
     async def get_totals_from_receipts_by_payment_method(
         self, params: TotalsFilterParams
     ) -> list[ReceiptTotal]:

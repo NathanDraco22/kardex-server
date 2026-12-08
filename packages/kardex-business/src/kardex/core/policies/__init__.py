@@ -3,6 +3,7 @@ from .app_settings import AppSettingsPolicy, ConvertedOrderShiftPolicy
 from .cash_movements import CashMovementPolicy
 from .credit_notes import CreditNotePolicy
 from .devolutions import DevolutionPolicy
+from .finance import BankAccountPolicy
 from .fiscal import (
     FINAL_CONSUMER_ID_THRESHOLD_CENTS,
     FiscalCountryEnum,
@@ -39,6 +40,7 @@ from .receipts import (
 
 __all__ = [
     "AppSettingsPolicy",
+    "BankAccountPolicy",
     "CancellationDecision",
     "CashMovementPolicy",
     "ConvertedOrderShiftPolicy",

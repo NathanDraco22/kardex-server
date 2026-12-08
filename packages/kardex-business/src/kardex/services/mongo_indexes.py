@@ -31,6 +31,7 @@ from kardex.services.mongo_collections.v1 import (
     CreditNotesCollection,
     ShiftsCollection,
     ShiftCashMovementsCollection,
+    BankAccountsCollection,
 )
 
 
@@ -129,4 +130,7 @@ async def create_indexes():
     await collection.create_indexes()
 
     collection = ShiftCashMovementsCollection.get_instance()
+    await collection.create_indexes()
+
+    collection = BankAccountsCollection.get_instance()
     await collection.create_indexes()

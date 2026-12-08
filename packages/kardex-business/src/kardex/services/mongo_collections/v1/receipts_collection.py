@@ -15,6 +15,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)
@@ -61,6 +73,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         if kwargs.get("startDate") and kwargs.get("endDate"):
             query["createdAt"] = {
@@ -157,6 +181,7 @@ class ReceiptsCollection(BaseMongoCollection):
                     "isMixedPayment": True,
                     "paymentMethod": {"$in": ["card", "transfer"]},
                     "isDeleted": {"$ne": True},
+                    "cancelledAt": None,
                 }
             },
             {
@@ -186,12 +211,85 @@ class ReceiptsCollection(BaseMongoCollection):
 
         return results
 
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        """Agrupa recibos (directos y mixtos) de tarjeta o transferencia por usuario, método y banco."""
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "isMixedPayment": True,
+                    "paymentMethod": {"$in": ["card", "transfer"]},
+                    "isDeleted": {"$ne": True},
+                    "cancelledAt": None,
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "method": "$paymentMethod",
+                        "bankAccountId": {
+                            "$ifNull": ["$bankAccountSnapshot.id", "$bankAccountId"]
+                        },
+                        "bankCode": "$bankAccountSnapshot.bankCode",
+                        "bankName": "$bankAccountSnapshot.bankName",
+                        "accountName": "$bankAccountSnapshot.accountName",
+                        "bankReference": "$bankReference",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "method": "$_id.method",
+                    "bankAccountId": "$_id.bankAccountId",
+                    "bankCode": "$_id.bankCode",
+                    "bankName": "$_id.bankName",
+                    "accountName": "$_id.accountName",
+                    "bankReference": "$_id.bankReference",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_receipts_by_payment_method(
         self, **kwargs
     ) -> list[dict[str, Any]]:
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         if kwargs.get("paymentMethod"):
             query["paymentMethod"] = kwargs.get("paymentMethod")
@@ -506,6 +604,18 @@ class ReceiptsCollection(BaseMongoCollection):
         collection = self._collection
 
         query = {key: value for key, value in kwargs.items() if value is not None}
+        query.pop("includeBranchBreakdown", None)
+        branch_ids = query.pop("branchIds", None)
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         offset = query.pop("offset", 0)
         limit = query.pop("limit", 50)

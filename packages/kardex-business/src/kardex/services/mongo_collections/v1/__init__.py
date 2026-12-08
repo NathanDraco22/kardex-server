@@ -3,6 +3,7 @@ from .accounts_collection import AccountsCollection
 from .adjust_entries_collection import AdjustEntriesCollection
 from .adjust_exits_collection import AdjustExitsCollection
 from .adjustment_requests_collection import AdjustmentRequestsCollection
+from .bank_accounts_collection import BankAccountsCollection
 from .branches_collection import BranchesCollection
 from .client_groups_collection import ClientGroupsCollection
 from .client_transactions_collection import ClientTransactionsCollection
@@ -57,6 +58,7 @@ __all__ = [
     "AdjustExitsCollection",
     "AdjustmentRequestsCollection",
     "ApiKeysCollection",
+    "BankAccountsCollection",
     "BranchesCollection",
     "ClientGroupsCollection",
     "ClientTransactionsCollection",

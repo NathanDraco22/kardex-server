@@ -96,6 +96,8 @@ async def process_mixed_payment(
             paymentMethod=part.method,
             bankReference=part.bankReference,
             paymentDetail=part.paymentDetail,
+            bankAccountId=part.bankAccountId,
+            bankAccountSnapshot=part.bankAccountSnapshot,
             total=applied_amount,
             createdBy=invoice.createdBy,
             shiftId=invoice.shiftId,

@@ -31,7 +31,7 @@ from kardex.repos.v1.common.filter_params import (
     ReceiptFilterParams,
     ShiftCashMovementFilterParams,
 )
-from .responses import TotalsResult
+from .responses import BranchTotalsSummary, TotalsResult
 
 
 logger = logging.getLogger(__name__)
@@ -158,9 +158,30 @@ class ReportsController:
         )
         return executive_summary
 
+    @staticmethod
+    def _resolve_branch_target(
+        params: TotalsFilterParams,
+    ) -> tuple[str | None, list[str] | None]:
+        if params.branchIds:
+            parsed = list(
+                dict.fromkeys(
+                    b.strip() for b in params.branchIds.split(",") if b.strip()
+                )
+            )
+            if parsed:
+                if len(parsed) == 1:
+                    return parsed[0], None
+                return None, parsed
+        return params.branchId, None
+
     async def get_total_results_by_date_range(
         self, params: TotalsFilterParams
     ) -> TotalsResult:
+        single_branch_id, multi_branch_ids = self._resolve_branch_target(params)
+        branch_target: str | list[str] | None = (
+            multi_branch_ids if multi_branch_ids is not None else single_branch_id
+        )
+
         invoices_totals = await self.invoices_repo.get_totals_invoices_by_payment_type(
             params
         )
@@ -169,7 +190,8 @@ class ReportsController:
         )
 
         invoice_filter = InvoiceFilterParams(
-            branchId=params.branchId,
+            branchId=single_branch_id,
+            branchIds=multi_branch_ids,
             startDate=params.startDate,
             endDate=params.endDate,
             createdBy=params.userId,
@@ -177,7 +199,8 @@ class ReportsController:
             limit=0,
         )
         receipt_filter = ReceiptFilterParams(
-            branchId=params.branchId,
+            branchId=single_branch_id,
+            branchIds=multi_branch_ids,
             startDate=params.startDate,
             endDate=params.endDate,
             createdBy=params.userId,
@@ -191,7 +214,7 @@ class ReportsController:
             expenses = await self.expenses_repo.get_expenses_totals_in_range(
                 start_date=params.startDate,
                 end_date=params.endDate,
-                branch_id=params.branchId,
+                branch_id=branch_target,
                 user_id=params.userId,
             )
         except Exception:
@@ -200,7 +223,8 @@ class ReportsController:
 
         try:
             movement_filter = ShiftCashMovementFilterParams(
-                branchId=params.branchId,
+                branchId=single_branch_id,
+                branchIds=multi_branch_ids,
                 startDate=params.startDate,
                 endDate=params.endDate,
                 createdBy=params.userId,
@@ -217,13 +241,13 @@ class ReportsController:
 
         devolutions_result, credit_notes_result = await asyncio.gather(
             self.devolutions_repo.get_confirmed_totals_by_user_and_date(
-                params.branchId,
+                branch_target,
                 params.userId,
                 params.startDate,
                 params.endDate,
             ),
             self.credit_notes_repo.get_amount_totals_by_user_and_date(
-                params.branchId,
+                branch_target,
                 params.userId,
                 params.startDate,
                 params.endDate,
@@ -237,8 +261,22 @@ class ReportsController:
             credit_notes_result, "notas de crédito de monto"
         )
 
+        branch_breakdown: list[BranchTotalsSummary] = []
+        if params.includeBranchBreakdown:
+            branch_breakdown = await self._build_branch_breakdown(
+                params=params,
+                single_branch_id=single_branch_id,
+                multi_branch_ids=multi_branch_ids,
+                detail_invoices=detail_invoices,
+                detail_receipts=detail_receipts,
+                shift_cash_movements=shift_cash_movements,
+                single_expenses=expenses,
+                single_devolution_total=devolution_totals["total"],
+                single_credit_note_total=credit_note_totals["total"],
+            )
+
         return TotalsResult(
-            branchId=params.branchId,
+            branchId=single_branch_id,
             invoices=invoices_totals,
             receipts=receipts,
             detailInvoices=detail_invoices,
@@ -249,7 +287,134 @@ class ReportsController:
             devolutionCount=devolution_totals["count"],
             creditNoteTotal=credit_note_totals["total"],
             creditNoteCount=credit_note_totals["count"],
+            branchBreakdown=branch_breakdown,
         )
+
+    async def _build_branch_breakdown(
+        self,
+        *,
+        params: TotalsFilterParams,
+        single_branch_id: str | None,
+        multi_branch_ids: list[str] | None,
+        detail_invoices: list[Any],
+        detail_receipts: list[Any],
+        shift_cash_movements: list[Any],
+        single_expenses: Any,
+        single_devolution_total: int,
+        single_credit_note_total: int,
+    ) -> list[BranchTotalsSummary]:
+        all_branches = (
+            await self.report_manager.branches_repo.get_all_commerce_branches()
+        )
+        branch_names = {b.id: b.name for b in all_branches}
+
+        if multi_branch_ids is not None:
+            target_ids = multi_branch_ids
+        elif single_branch_id is not None:
+            target_ids = [single_branch_id]
+        else:
+            target_ids = [b.id for b in all_branches]
+
+        if not target_ids:
+            return []
+
+        async def _compute_for_branch(b_id: str) -> BranchTotalsSummary:
+            b_invoices = [
+                inv
+                for inv in detail_invoices
+                if inv.branchId == b_id and inv.status != "cancelled"
+            ]
+            b_receipts = [
+                rec
+                for rec in detail_receipts
+                if rec.branchId == b_id and not getattr(rec, "isCancelled", False)
+            ]
+            regular_receipts = [
+                rec
+                for rec in b_receipts
+                if not getattr(rec, "isMixedPayment", False)
+            ]
+            b_movements = [m for m in shift_cash_movements if m.branchId == b_id]
+
+            cash_sales = sum(
+                inv.total for inv in b_invoices if inv.paymentType != "credit"
+            )
+            credit_sales = sum(
+                inv.total for inv in b_invoices if inv.paymentType == "credit"
+            )
+            sales_total = cash_sales + credit_sales
+            sales_cost = sum(inv.totalCost for inv in b_invoices)
+            receipt_total = sum(rec.total for rec in regular_receipts)
+            cash_in = sum(m.amount for m in b_movements if m.type == "in")
+            cash_out = sum(m.amount for m in b_movements if m.type == "out")
+
+            if len(target_ids) == 1:
+                exp_total = single_expenses.total if single_expenses else 0
+                exp_paid = single_expenses.paid if single_expenses else 0
+                dev_total = single_devolution_total
+                cn_total = single_credit_note_total
+            else:
+                exp_res, dev_res, cn_res = await asyncio.gather(
+                    self.expenses_repo.get_expenses_totals_in_range(
+                        start_date=params.startDate,
+                        end_date=params.endDate,
+                        branch_id=b_id,
+                        user_id=params.userId,
+                    ),
+                    self.devolutions_repo.get_confirmed_totals_by_user_and_date(
+                        b_id,
+                        params.userId,
+                        params.startDate,
+                        params.endDate,
+                    ),
+                    self.credit_notes_repo.get_amount_totals_by_user_and_date(
+                        b_id,
+                        params.userId,
+                        params.startDate,
+                        params.endDate,
+                    ),
+                    return_exceptions=True,
+                )
+                exp_total = (
+                    0
+                    if isinstance(exp_res, BaseException)
+                    else getattr(exp_res, "total", 0)
+                )
+                exp_paid = (
+                    0
+                    if isinstance(exp_res, BaseException)
+                    else getattr(exp_res, "paid", 0)
+                )
+                dev_total = self._safe_totals_result(
+                    dev_res, f"devoluciones sucursal {b_id}"
+                )["total"]
+                cn_total = self._safe_totals_result(
+                    cn_res, f"notas de crédito sucursal {b_id}"
+                )["total"]
+
+            net_cash_flow = (
+                cash_sales + receipt_total + cash_in - cash_out - dev_total
+            )
+            return BranchTotalsSummary(
+                branchId=b_id,
+                branchName=branch_names.get(b_id, b_id),
+                cashSalesTotal=cash_sales,
+                creditSalesTotal=credit_sales,
+                salesTotal=sales_total,
+                salesCost=sales_cost,
+                invoiceCount=len(b_invoices),
+                receiptTotal=receipt_total,
+                receiptCount=len(regular_receipts),
+                expensesTotal=exp_total,
+                expensesPaid=exp_paid,
+                cashInTotal=cash_in,
+                cashOutTotal=cash_out,
+                devolutionTotal=dev_total,
+                creditNoteTotal=cn_total,
+                netCashFlow=net_cash_flow,
+            )
+
+        return list(await asyncio.gather(*(_compute_for_branch(b) for b in target_ids)))
 
     @staticmethod
     def _safe_totals_result(result: Any, label: str) -> dict[str, int]:
