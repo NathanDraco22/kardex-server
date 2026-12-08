@@ -4,6 +4,9 @@ EXPECTED_MODULES = {
     "AppSettingsPolicy": (
         "kardex.core.policies.app_settings.app_settings_policy"
     ),
+    "BankAccountPolicy": (
+        "kardex.core.policies.finance.bank_account_policy"
+    ),
     "CancellationDecision": (
         "kardex.core.policies.decisions.cancellation_decision"
     ),
