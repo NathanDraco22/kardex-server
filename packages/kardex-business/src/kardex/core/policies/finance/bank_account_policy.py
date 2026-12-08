@@ -7,6 +7,9 @@ from kardex.tools.kardex_exceptions import InvalidOperation
 
 BANK_ACCOUNT_REQUIRED_PAYMENT_TYPES = ("transfer", "card")
 NON_BANK_PAYMENT_TYPES = ("cash", "credit")
+MAX_ACCOUNT_NAME_LENGTH = 24
+MAX_HOLDER_NAME_LENGTH = 64
+MAX_ACCOUNT_NUMBER_LENGTH = 32
 
 
 class BankAccountPolicy:
@@ -86,10 +89,12 @@ class BankAccountPolicy:
         bank_name: str,
         account_name: str,
         holder_name: str = "",
+        account_number: str = "",
     ) -> tuple[str, str, str, str]:
         """Valida y normaliza los campos de una cuenta bancaria.
 
-        `bankCode` se normaliza a mayúsculas y `holderName` es opcional.
+        `bankCode` se normaliza a mayúsculas y `holderName` / `accountNumber`
+        son opcionales.
         """
         required_fields = (
             ("bankCode", bank_code),
@@ -107,5 +112,22 @@ class BankAccountPolicy:
                 trimmed = trimmed.upper()
             cleaned.append(trimmed)
 
+        clean_account_name = cleaned[2]
+        if len(clean_account_name) > MAX_ACCOUNT_NAME_LENGTH:
+            raise InvalidOperation(
+                f"El alias de la cuenta no puede exceder {MAX_ACCOUNT_NAME_LENGTH} caracteres"
+            )
+
         clean_holder = holder_name.strip() if isinstance(holder_name, str) else ""
-        return cleaned[0], cleaned[1], cleaned[2], clean_holder
+        if len(clean_holder) > MAX_HOLDER_NAME_LENGTH:
+            raise InvalidOperation(
+                f"El nombre del titular no puede exceder {MAX_HOLDER_NAME_LENGTH} caracteres"
+            )
+
+        clean_number = account_number.strip() if isinstance(account_number, str) else ""
+        if len(clean_number) > MAX_ACCOUNT_NUMBER_LENGTH:
+            raise InvalidOperation(
+                f"El número de cuenta no puede exceder {MAX_ACCOUNT_NUMBER_LENGTH} caracteres"
+            )
+
+        return cleaned[0], cleaned[1], clean_account_name, clean_holder

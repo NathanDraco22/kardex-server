@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from api.v1.bank_accounts import BankAccountsController, bank_accounts_router
 from app_middleware import require_settings_access
@@ -130,11 +130,12 @@ def test_central_america_banks_catalog_icons_and_presets() -> None:
     assert len(hn_with_other) == 17
     assert hn_with_other[-1].code == "OTHER"
 
-    # Todos los códigos de COUNTRY_BANK_PRESETS existen en el catálogo
+    # Todos los códigos de COUNTRY_BANK_PRESETS existen en el catálogo y su shortName <= 24
     for country_code, expected_codes in COUNTRY_BANK_PRESETS.items():
         preset_entries = get_preset_banks_by_country(country_code.lower())
         assert tuple(entry.code for entry in preset_entries) == expected_codes
         assert all(entry in CENTRAL_AMERICA_BANKS for entry in preset_entries)
+        assert all(len(entry.shortName) <= 24 for entry in preset_entries)
 
 
 def test_bank_account_policy_requires_and_validate_payment() -> None:
@@ -201,6 +202,46 @@ def test_bank_account_policy_validate_fields_uppercase_and_optional_holder() -> 
         BankAccountPolicy.validate_bank_account_fields(
             "   ", "BAC", "BAC POS", "Titular"
         )
+
+    with pytest.raises(InvalidOperation):
+        BankAccountPolicy.validate_bank_account_fields(
+            "HN_BAC", "BAC", "A" * 25, "Titular"
+        )
+    with pytest.raises(InvalidOperation):
+        BankAccountPolicy.validate_bank_account_fields(
+            "HN_BAC", "BAC", "BAC POS", "T" * 65
+        )
+    with pytest.raises(InvalidOperation):
+        BankAccountPolicy.validate_bank_account_fields(
+            "HN_BAC", "BAC", "BAC POS", "Titular", "1" * 33
+        )
+
+    with pytest.raises(ValidationError):
+        CreateBankAccount(
+            bankCode="HN_BAC",
+            bankName="BAC",
+            accountName="A" * 25,
+        )
+    with pytest.raises(ValidationError):
+        CreateBankAccount(
+            bankCode="HN_BAC",
+            bankName="BAC",
+            accountName="BAC POS",
+            holderName="T" * 65,
+        )
+    with pytest.raises(ValidationError):
+        CreateBankAccount(
+            bankCode="HN_BAC",
+            bankName="BAC",
+            accountName="BAC POS",
+            accountNumber="1" * 33,
+        )
+    with pytest.raises(ValidationError):
+        UpdateBankAccount(accountName="A" * 25)
+    with pytest.raises(ValidationError):
+        UpdateBankAccount(holderName="T" * 65)
+    with pytest.raises(ValidationError):
+        UpdateBankAccount(accountNumber="1" * 33)
 
 
 @pytest.mark.asyncio

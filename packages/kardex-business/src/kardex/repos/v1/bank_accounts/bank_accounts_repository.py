@@ -35,6 +35,7 @@ class BankAccountsRepository:
                 create_bank_account.bankName,
                 create_bank_account.accountName,
                 create_bank_account.holderName,
+                create_bank_account.accountNumber,
             )
         )
 
@@ -98,8 +99,14 @@ class BankAccountsRepository:
         )
         merged_holder_name = (
             update_data["holderName"]
-            if "holderName" in update_data
+            if "holderName" in update_data and update_data["holderName"] is not None
             else existing.get("holderName", "")
+        )
+        merged_account_number = (
+            update_data["accountNumber"]
+            if "accountNumber" in update_data
+            and update_data["accountNumber"] is not None
+            else existing.get("accountNumber", "")
         )
 
         clean_code, clean_bank_name, clean_account_name, clean_holder_name = (
@@ -108,6 +115,7 @@ class BankAccountsRepository:
                 merged_bank_name,
                 merged_account_name,
                 merged_holder_name,
+                merged_account_number,
             )
         )
 
