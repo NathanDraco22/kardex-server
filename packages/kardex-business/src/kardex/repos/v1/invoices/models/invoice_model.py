@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, model_validator
 
+from kardex.repos.v1.bank_accounts.models.bank_account_model import BankAccountSnapshot
 from kardex.repos.v1.common.models import (
     SaleItem,
     PaymentType,
@@ -32,6 +33,8 @@ class BaseInvoice(BaseModel):
     paymentType: PaymentType
     bankReference: str = ""
     paymentDetail: PaymentDetail | None = None
+    bankAccountId: str | None = None
+    bankAccountSnapshot: BankAccountSnapshot | None = None
     mixedPayments: list[MixedPaymentPart] = []
     discountType: DiscountType | None = None
     discountValue: int = 0

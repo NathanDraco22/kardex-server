@@ -492,6 +492,65 @@ class InvoicesCollection(BaseMongoCollection):
 
         return results
 
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        """Agrupa facturas de tarjeta o transferencia por usuario, método y banco."""
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": {"$in": ["card", "transfer"]},
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "method": "$paymentType",
+                        "bankAccountId": {
+                            "$ifNull": ["$bankAccountSnapshot.id", "$bankAccountId"]
+                        },
+                        "bankCode": "$bankAccountSnapshot.bankCode",
+                        "bankName": "$bankAccountSnapshot.bankName",
+                        "accountName": "$bankAccountSnapshot.accountName",
+                        "bankReference": "$bankReference",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "method": "$_id.method",
+                    "bankAccountId": "$_id.bankAccountId",
+                    "bankCode": "$_id.bankCode",
+                    "bankName": "$_id.bankName",
+                    "accountName": "$_id.accountName",
+                    "bankReference": "$_id.bankReference",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_invoices_by_payment_type(
         self,
         **kwargs,

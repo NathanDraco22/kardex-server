@@ -19,6 +19,14 @@ class ClientPendingInvoicesCompositeResponse(BaseModel):
     summary: PendingCheckoutSummary
 
 
+class BankBreakdownItem(BaseModel):
+    bankAccountId: str | None = None
+    bankCode: str | None = None
+    label: str
+    count: int = 0
+    total: int = 0
+
+
 class UserCashArqueoSummaryResponse(BaseModel):
     userId: str
     cashInvoicesTotal: int = 0
@@ -41,6 +49,8 @@ class UserCashArqueoSummaryResponse(BaseModel):
     devolutionCount: int = 0
     creditNoteTotal: int = 0
     creditNoteCount: int = 0
+    cardByBank: list[BankBreakdownItem] = []
+    transferByBank: list[BankBreakdownItem] = []
 
 
 class UsersCashArqueoCompositeResponse(BaseModel):

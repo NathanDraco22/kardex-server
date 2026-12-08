@@ -89,6 +89,19 @@ class InvoicesRepository:
             branch_id, user_ids, start_date, end_date
         )
 
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        return (
+            await self.invoices_ds.get_card_transfer_bank_breakdown_by_users_and_date(
+                branch_id, user_ids, start_date, end_date
+            )
+        )
+
     async def get_totals_invoices_by_payment_type(
         self, params: TotalsFilterParams
     ) -> list[InvoiceTotals]:

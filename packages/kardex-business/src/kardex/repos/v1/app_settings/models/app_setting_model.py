@@ -94,6 +94,7 @@ class BaseAppSetting(BaseModel):
     allowSecondaryCurrencyPayment: bool = False
     useAbonoReceivedAmount: bool = False
     useMixedPayments: bool = False
+    useBankAccounts: bool = False
     confirmPaymentOnOrderConversion: bool = True
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
@@ -152,6 +153,7 @@ class UpdateAppSetting(BaseModel):
     allowSecondaryCurrencyPayment: bool | None = None
     useAbonoReceivedAmount: bool | None = None
     useMixedPayments: bool | None = None
+    useBankAccounts: bool | None = None
     confirmPaymentOnOrderConversion: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None

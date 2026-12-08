@@ -16,6 +16,9 @@ from kardex.tools.app_settings_tool import AppSettingsTool
 from kardex.services import MongoService
 
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.invoice_register.process_bank_accounts import (
+    resolve_receipt_bank_account,
+)
 from kardex.core.policies import (
     PolicyDecision,
     ReceiptApplicationPolicy,
@@ -52,6 +55,7 @@ async def process_receipt(
     payment_decision = ReceiptPaymentPolicy(settings).evaluate(create_receipt)
     if not payment_decision.allowed:
         raise InvalidOperation(cast(str, payment_decision.reason))
+    await resolve_receipt_bank_account(create_receipt)
     application_policy = ReceiptApplicationPolicy()
 
     async with mongo_client.start_session() as session:

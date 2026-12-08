@@ -56,6 +56,7 @@ class InvoiceRegister:
         policy = AppSettingsPolicy(settings)
         round_up = policy.round_up_invoice_totals
         fiscal_provider = resolve_fiscal_provider(policy.fiscal_policy)
+        use_bank_accounts = policy.use_bank_accounts
 
         max_retries = 3
         for _ in range(max_retries):
@@ -64,6 +65,7 @@ class InvoiceRegister:
                     create_invoice,
                     round_up=round_up,
                     fiscal_provider=fiscal_provider,
+                    use_bank_accounts=use_bank_accounts,
                 )
             except InsufficientBalanceError as e:
                 raise InsufficientBalanceError(f"INSUFFICIENT_STOCK: {e}")
