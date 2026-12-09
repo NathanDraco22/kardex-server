@@ -1,3 +1,6 @@
+from fastapi import BackgroundTasks
+
+from core.app_notifier.app_notifier import AppNotifier
 from kardex.core.shift_register.close_shift import (
     calculate_shift_preview,
     close_shift,
@@ -42,9 +45,15 @@ class ShiftsController:
         return await calculate_shift_preview(shift_id)
 
     async def close_shift(
-        self, shift_id: str, body: CloseShiftRequest
+        self,
+        shift_id: str,
+        body: CloseShiftRequest,
+        bg_tasks: BackgroundTasks | None = None,
     ) -> ShiftInDb:
-        return await close_shift(shift_id, body)
+        result = await close_shift(shift_id, body)
+        if bg_tasks is not None:
+            bg_tasks.add_task(AppNotifier().notify_shift_closed, result)
+        return result
 
     async def update_shift_by_id(
         self, shift_id: str, body: UpdateShift

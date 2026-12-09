@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 
 from kardex.repos.v1.common.filter_params import ShiftFilterParams
 from kardex.repos.v1.shifts import (
@@ -40,8 +40,10 @@ async def get_shift_preview(shift_id: str) -> ShiftPreview:
 
 
 @shifts_router.post("/{shift_id}/close")
-async def close_shift_by_id(shift_id: str, body: CloseShiftRequest) -> ShiftInDb:
-    return await shifts_controller.close_shift(shift_id, body)
+async def close_shift_by_id(
+    shift_id: str, body: CloseShiftRequest, bg_tasks: BackgroundTasks
+) -> ShiftInDb:
+    return await shifts_controller.close_shift(shift_id, body, bg_tasks)
 
 
 @shifts_router.get("/{shift_id}")
