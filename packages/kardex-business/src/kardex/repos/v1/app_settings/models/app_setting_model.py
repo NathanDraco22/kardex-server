@@ -98,6 +98,7 @@ class BaseAppSetting(BaseModel):
     confirmPaymentOnOrderConversion: bool = True
     showInvoiceItemsSummary: bool = False
     showInvoiceOrderCreator: bool = False
+    showInvoiceReturns: bool = False
     companyLogoUrl: str | None = None
     useShifts: bool = False
     chargeConvertedOrdersToShift: bool = False
@@ -157,6 +158,7 @@ class UpdateAppSetting(BaseModel):
     confirmPaymentOnOrderConversion: bool | None = None
     showInvoiceItemsSummary: bool | None = None
     showInvoiceOrderCreator: bool | None = None
+    showInvoiceReturns: bool | None = None
     companyLogoUrl: str | None = None
     useShifts: bool | None = None
     chargeConvertedOrdersToShift: bool | None = None
