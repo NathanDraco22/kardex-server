@@ -85,14 +85,57 @@ class CounterManager:
         formatted = str(res.value).zfill(4)
         return formatted
 
+    async def next_purchase_entry_number(self, session: Any = None) -> str:
+        res = await self.counters_repository.increment_counter(
+            "purchaseEntryNumber", session
+        )
+        return f"C-{str(res.value).zfill(4)}"
+
     async def next_expense_number(self, session: Any = None) -> str:
         res = await self.counters_repository.increment_counter("expenseNumber", session)
+        formatted = str(res.value).zfill(4)
+        return formatted
+
+    async def set_expense_number(self, number: int, session: Any = None) -> str:
+        res = await self.counters_repository.set_counter(
+            "expenseNumber", number, session
+        )
         formatted = str(res.value).zfill(4)
         return formatted
 
     async def next_adjustment_request_number(self, session: Any = None) -> str:
         res = await self.counters_repository.increment_counter(
             "adjustmentRequestNumber", session
+        )
+        formatted = str(res.value).zfill(4)
+        return formatted
+
+    async def next_shift_number(self, session: Any = None) -> str:
+        res = await self.counters_repository.increment_counter("shiftNumber", session)
+        formatted = str(res.value).zfill(4)
+        return formatted
+
+    async def next_cash_movement_number(self, session: Any = None) -> str:
+        res = await self.counters_repository.increment_counter(
+            "cashMovementNumber", session
+        )
+        formatted = str(res.value).zfill(4)
+        return formatted
+
+    async def next_invoice_cancellation_request_number(
+        self, session: Any = None
+    ) -> str:
+        res = await self.counters_repository.increment_counter(
+            "invoiceCancellationRequestNumber", session
+        )
+        formatted = str(res.value).zfill(4)
+        return formatted
+
+    async def next_receipt_cancellation_request_number(
+        self, session: Any = None
+    ) -> str:
+        res = await self.counters_repository.increment_counter(
+            "receiptCancellationRequestNumber", session
         )
         formatted = str(res.value).zfill(4)
         return formatted

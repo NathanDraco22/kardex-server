@@ -11,10 +11,24 @@ class UnitScalesCollection(BaseMongoCollection):
         collection = self._collection
         await collection.insert_one(unit_scale)
 
-    async def create_unit_scale_if_absent(self, name: str, unit_scale: dict) -> None:
-        collection = self._collection
-        await collection.update_one(
-            {"name": name},
+    async def sync_unit_scale_id_by_name(
+        self,
+        name: str,
+        unit_scale_id: str,
+    ) -> None:
+        """Fija el id de una semilla existente sin tocar el resto del documento."""
+        await self._collection.update_one(
+            {"name": name, "id": {"$ne": unit_scale_id}},
+            {"$set": {"id": unit_scale_id}},
+        )
+
+    async def create_unit_scale_if_absent_by_id(
+        self,
+        unit_scale_id: str,
+        unit_scale: dict,
+    ) -> None:
+        await self._collection.update_one(
+            {"id": unit_scale_id},
             {"$setOnInsert": unit_scale},
             upsert=True,
         )

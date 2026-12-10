@@ -1,3 +1,4 @@
+from kardex.core.inventory import ensure_inventory_products
 from kardex.tools import UuidTool, TimeTools, BranchesTool, BranchNotFound
 from kardex.repos.v1.exit_docs import ExitDocInDb, CreateExitDoc
 from kardex.repos.v1.product_accounts import ProductAccountInDb
@@ -16,6 +17,15 @@ async def process_exit_doc_direct(
     exit_docs_col = ExitDocsCollection.get_instance()
 
     branches_tool = BranchesTool()
+
+    price_unit_factors = await ensure_inventory_products(
+        [item.productId for item in create_exit_doc.items],
+        operation_label="salidas de inventario",
+    )
+    for item in create_exit_doc.items:
+        item.priceUnitFactor = price_unit_factors.get(
+            item.productId, max(item.priceUnitFactor, 1)
+        )
 
     async with mongo_client.start_session() as session:
         async with await session.start_transaction():

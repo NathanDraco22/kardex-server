@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from kardex.repos.v1.common.models.sale_item import ProductType
 
 
 class InventoryProduct(BaseModel):
@@ -6,11 +7,13 @@ class InventoryProduct(BaseModel):
     name: str
     description: str | None = None
     code: str | None = None
-    brandName: str
+    brandName: str = ""
     unitName: str
     categoryName: str | None = None
     tags: list[str]
     isActive: bool = True
+    productType: ProductType = "item"
+    priceUnitFactor: int = 1
 
 
 class ProductAccount(BaseModel):
@@ -34,6 +37,8 @@ class BaseProductSaleProfile(BaseModel):
     salePrice2: int = 0
     salePrice3: int = 0
     salePrice4: int = 0
+    salePrice5: int = 0
+    salePrice6: int = 0
     discounts: list[Discount] = []
 
 
@@ -46,6 +51,8 @@ class UpdateProductSaleProfile(BaseModel):
     salePrice2: int | None = None
     salePrice3: int | None = None
     salePrice4: int | None = None
+    salePrice5: int | None = None
+    salePrice6: int | None = None
     discounts: list[Discount] | None = None
 
 

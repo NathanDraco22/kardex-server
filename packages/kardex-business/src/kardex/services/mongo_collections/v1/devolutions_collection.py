@@ -41,7 +41,7 @@ class DevolutionsCollection(BaseMongoCollection):
         return result
 
     async def fetch_devolutions_by_invoice_id(
-        self, invoice_id: str, client_id: str | None
+        self, invoice_id: str, client_id: str | None, session: Any = None
     ) -> list[dict[str, Any]]:
         collection = self._collection
         query = {"originalInvoiceId": invoice_id}
@@ -49,13 +49,15 @@ class DevolutionsCollection(BaseMongoCollection):
         if client_id is not None:
             query["clientId"] = client_id
 
-        cursor = collection.find(query)
+        cursor = collection.find(query, session=session)
         result = await cursor.to_list(length=None)
         return result
 
-    async def fetch_devolution_by_id(self, devolution_id: str) -> dict[str, Any] | None:
+    async def fetch_devolution_by_id(
+        self, devolution_id: str, session: Any = None
+    ) -> dict[str, Any] | None:
         collection = self._collection
-        result = await collection.find_one({"id": devolution_id})
+        result = await collection.find_one({"id": devolution_id}, session=session)
         return result
 
     async def fetch_devolution_by_doc_number(
@@ -87,6 +89,63 @@ class DevolutionsCollection(BaseMongoCollection):
         result = await collection.find_one_and_delete({"id": devolution_id})
         return result
 
+    async def get_totals_by_status_by_shift(
+        self, shift_id: str
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "shiftId": shift_id,
+                    "originalInvoicePaymentType": {"$ne": "credit"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$status",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def fetch_documents_by_shift(
+        self, shift_id: str, limit: int
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {"$match": {"shiftId": shift_id}},
+            {"$sort": {"createdAt": 1}},
+            {"$limit": limit + 1},
+            {
+                "$project": {
+                    "_id": 0,
+                    "id": 1,
+                    "docNumber": 1,
+                    "total": 1,
+                    "status": 1,
+                    "clientInfo.name": 1,
+                    "originalInvoiceDocNumber": 1,
+                    "originalInvoicePaymentType": 1,
+                    "createdAt": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def create_indexes(self):
         collection = self._collection
         await collection.create_indexes(
@@ -96,6 +155,7 @@ class DevolutionsCollection(BaseMongoCollection):
                 IndexModel([("clientId", 1)]),
                 IndexModel([("branchId", 1), ("createdAt", -1)]),
                 IndexModel([("createdBy.id", 1)]),
+                IndexModel([("shiftId", 1)]),
             ]
         )
 
@@ -108,18 +168,23 @@ class DevolutionsCollection(BaseMongoCollection):
         return devolution
 
     async def update_devolution_status_by_id(
-        self, devolution_id: str, status: str, session: Any
+        self,
+        devolution_id: str,
+        status: str,
+        session: Any,
+        original_invoice_payment_type: str | None = None,
     ) -> dict[str, Any] | None:
         collection = self._collection
+        update_fields: dict[str, Any] = {
+            "status": status,
+            "updatedAt": TimeTools.get_now_in_milliseconds(),
+        }
+        if original_invoice_payment_type is not None:
+            update_fields["originalInvoicePaymentType"] = original_invoice_payment_type
 
         result = await collection.find_one_and_update(
             {"id": devolution_id},
-            {
-                "$set": {
-                    "status": status,
-                    "updatedAt": TimeTools.get_now_in_milliseconds(),
-                }
-            },
+            {"$set": update_fields},
             return_document=ReturnDocument.AFTER,
             session=session,
         )
@@ -148,6 +213,93 @@ class DevolutionsCollection(BaseMongoCollection):
 
         return result
 
+    async def get_confirmed_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "status": "confirmed",
+                    "originalInvoicePaymentType": {"$ne": "credit"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$createdBy.id",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def get_confirmed_totals_by_user_and_date(
+        self,
+        branch_id: str | list[str] | None,
+        user_id: str | None,
+        start_date: int,
+        end_date: int,
+    ) -> dict[str, int]:
+        collection = self._collection
+
+        match_query: dict[str, Any] = {
+            "status": "confirmed",
+            "originalInvoicePaymentType": {"$ne": "credit"},
+            "createdAt": {"$gte": start_date, "$lte": end_date},
+        }
+        if isinstance(branch_id, list):
+            if branch_id:
+                match_query["branchId"] = {"$in": branch_id}
+        elif branch_id is not None:
+            match_query["branchId"] = branch_id
+        if user_id is not None:
+            match_query["createdBy.id"] = user_id
+
+        pipeline = [
+            {"$match": match_query},
+            {
+                "$group": {
+                    "_id": None,
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=1)
+        await cursor.close()
+
+        if not results:
+            return {"total": 0, "count": 0}
+
+        return {
+            "total": int(results[0].get("total", 0)),
+            "count": int(results[0].get("count", 0)),
+        }
+
     async def fetch_confirmed_devolutions_total(
         self, start_date: int, end_date: int
     ) -> int:
@@ -156,6 +308,7 @@ class DevolutionsCollection(BaseMongoCollection):
             {
                 "$match": {
                     "status": "confirmed",
+                    "originalInvoicePaymentType": {"$ne": "credit"},
                     "createdAt": {"$gte": start_date, "$lte": end_date},
                 }
             },

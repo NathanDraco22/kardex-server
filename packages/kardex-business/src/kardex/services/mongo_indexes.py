@@ -24,10 +24,13 @@ from kardex.services.mongo_collections.v1 import (
     DailySummariesCollection,
     ExecutiveSummariesCollection,
     ProductStatsCollection,
+    PurchaseEntriesCollection,
     TransfersCollection,
     AdjustEntriesCollection,
     AdjustExitsCollection,
     AdjustmentRequestsCollection,
+    InvoiceCancellationRequestsCollection,
+    ReceiptCancellationRequestsCollection,
     ExpensesCollection,
     ExpenseCategoriesCollection,
     ApiKeysCollection,
@@ -37,6 +40,9 @@ from kardex.services.mongo_collections.v1 import (
     UserRolesCollection,
     CoreSettingsCollection,
     MetaCollection,
+    ShiftsCollection,
+    ShiftCashMovementsCollection,
+    BankAccountsCollection,
 )
 from kardex.services.mongo_collections.v1.meta_collection import (
     write_tenant_meta_document,
@@ -45,9 +51,11 @@ from kardex.tools.kardex_exceptions import TenantIndexBuildError
 
 # Se sube en el mismo PR que cambia una definicion de indice.
 # v2: se agrega CoreSettingsCollection con indice unico en ``nickname``.
-CURRENT_INDEX_VERSION = 2
+# v3: se agregan PurchaseEntries, InvoiceCancellationRequests,
+#     ReceiptCancellationRequests, Shifts, ShiftCashMovements y BankAccounts.
+CURRENT_INDEX_VERSION = 3
 
-# 31 colecciones que definen ``create_indexes``. El runner y el
+# Colecciones que definen ``create_indexes`` (o ``create_index``). El runner y el
 # aprovisionamiento las ejecutan en paralelo por tenant.
 INDEXED_COLLECTIONS: tuple[type[BaseMongoCollection], ...] = (
     ProductsCollection,
@@ -70,10 +78,13 @@ INDEXED_COLLECTIONS: tuple[type[BaseMongoCollection], ...] = (
     DailySummariesCollection,
     ExecutiveSummariesCollection,
     ProductStatsCollection,
+    PurchaseEntriesCollection,
     TransfersCollection,
     AdjustEntriesCollection,
     AdjustExitsCollection,
     AdjustmentRequestsCollection,
+    InvoiceCancellationRequestsCollection,
+    ReceiptCancellationRequestsCollection,
     ExpensesCollection,
     ExpenseCategoriesCollection,
     ApiKeysCollection,
@@ -81,6 +92,9 @@ INDEXED_COLLECTIONS: tuple[type[BaseMongoCollection], ...] = (
     UsersCollection,
     UserRolesCollection,
     CoreSettingsCollection,
+    ShiftsCollection,
+    ShiftCashMovementsCollection,
+    BankAccountsCollection,
 )
 
 
@@ -95,7 +109,11 @@ async def create_tenant_indexes(nickname: str) -> None:
 
     async def _apply(collection_class: type[BaseMongoCollection]) -> None:
         collection = collection_class.get_instance(nickname)
-        await collection.create_indexes()
+        create_fn = getattr(collection, "create_indexes", None) or getattr(
+            collection, "create_index", None
+        )
+        if create_fn is not None:
+            await create_fn()
 
     await asyncio.gather(*(_apply(collection) for collection in INDEXED_COLLECTIONS))
 

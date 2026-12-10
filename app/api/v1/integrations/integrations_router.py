@@ -1,15 +1,14 @@
 from fastapi import APIRouter, Depends
+from app_middleware import require_settings_access
 from kardex.repos.v1.integrations import UpdateIntegration, IntegrationInDb
 from responses.v1 import ListResponse
-
-from app_middleware import auth_middleware
 
 from .integrations_controller import integrations_controller
 
 
 integrations_router = APIRouter(
     tags=["integrationsV1"],
-    dependencies=[Depends(auth_middleware)],
+    dependencies=[Depends(require_settings_access)],
 )
 
 
@@ -33,4 +32,16 @@ async def update_integration_by_id(
 @integrations_router.post("/telegram/test")
 async def telegrand_test() -> dict:
     await integrations_controller.send_telegram_test_message()
+    return {"status": "ok"}
+
+
+@integrations_router.post("/mattermost/test")
+async def mattermost_test() -> dict:
+    await integrations_controller.send_mattermost_test_message()
+    return {"status": "ok"}
+
+
+@integrations_router.post("/discord/test")
+async def discord_test() -> dict:
+    await integrations_controller.send_discord_test_message()
     return {"status": "ok"}

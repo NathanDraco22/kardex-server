@@ -20,6 +20,13 @@ from .kardex_exceptions import (
     TenantContextMissingError,
     InvalidTenantNickname,
     TenantIndexBuildError,
+    ActiveShiftAlreadyExistsError,
+    ShiftNotFound,
+    CashMovementNotFound,
+    CashMovementDeletionForbidden,
+    ShiftNotOpen,
+    InvoiceCancellationRequestNotFound,
+    ReceiptCancellationRequestNotFound,
 )
 from .branches_tool import BranchesTool
 from .tenant_context import (
@@ -59,4 +66,11 @@ __all__ = [
     "normalize_nickname",
     "is_valid_tenant_nickname",
     "run_with_tenant_context",
+    "ActiveShiftAlreadyExistsError",
+    "ShiftNotFound",
+    "CashMovementNotFound",
+    "CashMovementDeletionForbidden",
+    "ShiftNotOpen",
+    "InvoiceCancellationRequestNotFound",
+    "ReceiptCancellationRequestNotFound",
 ]

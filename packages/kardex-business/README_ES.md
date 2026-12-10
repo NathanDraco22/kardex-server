@@ -159,7 +159,7 @@ class MongoService:
 |---|---|
 | `followTransaction` | Cuando es True, los ajustes directos de stock lanzan `DirectStockAdjustmentBlocked` |
 | `createFullProductProfile` | Cuando es True, la creación de producto también crea cuentas + perfiles de venta en todas las sucursales (transacción MongoDB) |
-| `letInvoiceWithNegative` | Si se permite facturar cuando el stock queda negativo |
+| `letInvoiceWithNegative` | Si se permite facturar cuando el stock queda negativo. Se sincroniza al arrancar y en cada escritura de app-settings desde `AppSettings.allowNegativeStock`, que es la fuente de verdad en runtime. |
 
 **`KardexContext`**: `contextvars.ContextVar` que provee `businessNickname` y `branchId` por request.
 
@@ -528,12 +528,13 @@ Cada repositorio vive en `src/kardex/repos/v1/{entidad}/` con la estructura:
 
 **Propósito**: Capa de datos de facturación. El repositorio más rico con agregación, streaming, totales, desglose por tipo de pago, ventas por producto, historial, resúmenes de portafolio e informes de facturas pendientes por sucursal. El **create** lo maneja `core/invoice_register/`. `update_invoice_by_id` es un stub pendiente.
 
-**Modelos**: `InvoiceInDb`, `CreateInvoice`, `UpdateInvoice`, `InvoiceTotals`, `BranchPortfolioSummary`, `PendingInvoiceTotalsByBranch`, `ProductSalesTotal`
+**Modelos**: `InvoiceInDb`, `CreateInvoice`, `UpdateInvoice`, `InvoiceTotals`, `BranchPortfolioSummary`, `PendingInvoiceTotalsByBranch`, `ProductSalesTotal`, `ProductSalesSummary`
 
 | Método | CRUD | Descripción |
 |---|---|---|
 | `get_all_invoices(params: InvoiceFilterParams) -> list[InvoiceInDb]` | READ | Obtiene facturas con paginación y filtros. |
-| `get_all_invoices_by_product(product_id, params) -> list[InvoiceInDb]` | READ | Obtiene facturas que contienen un producto específico. |
+| `get_all_invoices_by_product(product_id, params) -> list[InvoiceInDb]` | READ | Obtiene facturas que contienen un producto específico (excluye anuladas por defecto). |
+| `get_product_sales_summary(product_id, params) -> ProductSalesSummary` | READ `Σ` | Resumen de facturas, cantidades y monto vendido de un producto. |
 | `get_all_product_sales(params: InvoiceFilterParams) -> list[ProductSalesTotal]` | READ `Σ` | Ventas agregadas por producto desde facturas. |
 | `get_all_invoices_stream(params: InvoiceFilterParams) -> AsyncGenerator[InvoiceInDb, None]` | READ `△` | Streaming de facturas vía generador asíncrono. |
 | `get_totals_from_invoices(params: InvoiceFilterParams) -> InvoiceTotals` | READ `Σ` | Totales agregados de facturación (monto, impuesto, descuentos). |
@@ -717,9 +718,9 @@ Cada repositorio vive en `src/kardex/repos/v1/{entidad}/` con la estructura:
 
 #### IntegrationsRepository
 
-**Propósito**: Configuración de integraciones externas (Telegram, notificaciones, etc.). Usa upsert en creación para evitar duplicados. Sin delete en sentido CRUD tradicional.
+**Propósito**: Configuración de integraciones externas (Telegram, Mattermost, Discord, notificaciones, etc.). Usa upsert en creación para evitar duplicados. Sin delete en sentido CRUD tradicional. El subdocumento `mattermost` guarda `isActive`, `url`, `botToken`, `reportId` y `adjustmentId`; la URL y el token se editan desde la pantalla de Integraciones de la app y se persisten en MongoDB (**sin variables de entorno**). El subdocumento `discord` guarda `isActive` y dos webhooks independientes (`reportWebhookUrl` para reportes diarios/ejecutivos y `adjustmentWebhookUrl` para ajustes de inventario), también editables desde la UI y **sin variables de entorno**. Telegram, Mattermost y Discord son independientes y pueden estar activos a la vez, cada uno con sus propios canales/webhooks.
 
-**Modelos**: `IntegrationInDb`, `CreateIntegration`, `UpdateIntegration`
+**Modelos**: `IntegrationInDb`, `CreateIntegration`, `UpdateIntegration`, `TelegramIntegration`, `MattermostIntegration`, `DiscordIntegration`
 
 | Método | CRUD | Descripción |
 |---|---|---|

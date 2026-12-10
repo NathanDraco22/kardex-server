@@ -57,5 +57,5 @@ class AppSettingsTool:
 
     async def refresh_current_app_settings(
         self, nickname: str | None = None
-    ) -> None:
-        await self._load(nickname)
+    ) -> AppSettingInDb | None:
+        return await self._load(nickname)

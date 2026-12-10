@@ -15,6 +15,17 @@ from kardex.tools.kardex_exceptions import (
     DirectStockAdjustmentBlocked,
     TenantContextMissingError,
     InvalidTenantNickname,
+    ActiveShiftAlreadyExistsError,
+    ShiftNotFound,
+    CashMovementNotFound,
+    CashMovementDeletionForbidden,
+    ShiftNotOpen,
+    InvoiceCancellationRequestNotFound,
+    ReceiptCancellationRequestNotFound,
+    FiscalAuthorizationNotFound,
+    FiscalRangeUnavailableError,
+    FiscalValidationError,
+    FiscalAuthorizationConflictError,
 )
 
 
@@ -87,6 +98,17 @@ _exception_handlers = {
     DirectStockAdjustmentBlocked: handle_forbidden,
     TenantContextMissingError: handle_internal_error,
     InvalidTenantNickname: handle_bad_request,
+    ActiveShiftAlreadyExistsError: handle_document_exists,
+    ShiftNotFound: handle_not_found,
+    CashMovementNotFound: handle_not_found,
+    CashMovementDeletionForbidden: handle_forbidden,
+    ShiftNotOpen: handle_bad_request,
+    InvoiceCancellationRequestNotFound: handle_not_found,
+    ReceiptCancellationRequestNotFound: handle_not_found,
+    FiscalAuthorizationNotFound: handle_not_found,
+    FiscalRangeUnavailableError: handle_bad_request,
+    FiscalValidationError: handle_bad_request,
+    FiscalAuthorizationConflictError: handle_document_exists,
 }
 
 

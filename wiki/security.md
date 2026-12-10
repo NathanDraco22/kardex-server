@@ -89,7 +89,9 @@ Reglas:
 | `auths` | Público por diseño (`login`, `refresh-token`, `servin-status`, `user-status`, `change-password`). No añadir `auth_middleware`. |
 | `bi` | `api_key_middleware` (Power BI). El cliente debe enviar también `X-Servin`. |
 | `core_settings` | `validate_super_token` (Ed25519). `POST`/`PATCH`/`DELETE` exigen además el content token con el nickname. |
-| Resto de módulos de negocio | `auth_middleware` a nivel de `APIRouter`. |
+| `app_settings` | `GET /app-settings/current` público para el arranque (login, tema y logo); el resto exige `require_settings_access`. |
+| `integrations` | `require_settings_access` a nivel de `APIRouter` (expone secretos de Mattermost/Discord). |
+| Resto de módulos de negocio | `auth_middleware` (o `require_settings_access`) a nivel de `APIRouter`. |
 
 Los routers de negocio que antes no tenían guard (`app_settings`, `products`, `product_categories`, `product_prices`, `product_accounts`, `product_stats`, `product_transactions`, `expenses`, `expense_categories`, `exports`, `reports`, `user_roles`, `integrations`, `daily_summaries`) ya lo declaran. Sin token responden **401**; sin header de tenant, **400**.
 
@@ -123,6 +125,7 @@ Checklist:
 ## 6. Notas específicas
 
 - **BI (`/bi`):** se autentica con API Key porque lo consume Power BI, no un usuario de la app.
+- **Integraciones (`/integrations`):** el `botToken` de Mattermost y los webhooks de Discord (`reportWebhookUrl`, `adjustmentWebhookUrl`) son secretos. Se devuelven completos solo en `GET /integrations` bajo `require_settings_access`, nunca se loguean (ni completos ni parciales) y no deben incluirse en mensajes de error.
 - **Core settings (`/core-settings`):** exige super-token Ed25519. `POST` valida `body.nickname` contra el claim y aprovisiona el tenant; `PATCH` exige `path == claim.nickname`; `DELETE` valida el dueño del registro.
 - **CORS:** `app/main.py` permite `allow_origins=["*"]`. Si el despliegue lo requiere, restringir antes de producción.
 - **OpenAPI:** se oculta con `MODE=PROD` (`openapi_url=None`).

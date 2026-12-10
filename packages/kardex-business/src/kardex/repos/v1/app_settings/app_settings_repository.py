@@ -1,3 +1,5 @@
+from typing import Any
+
 from kardex.tools import TimeTools
 from .data.app_settings_datasource import AppSettingsDataSource
 from .models.app_setting_model import (
@@ -5,6 +7,68 @@ from .models.app_setting_model import (
     UpdateAppSetting,
     AppSettingInDb,
 )
+
+
+PURCHASE_ENTRIES_SETTINGS_KEY = "purchaseEntries"
+PRICE_LABELS_SETTINGS_KEY = "priceLabels"
+FISCAL_SETTINGS_KEY = "fiscal"
+FISCAL_PROPS_PATH = f"{FISCAL_SETTINGS_KEY}.props"
+
+# Objetos anidados que nunca son nullable en `AppSettingInDb`. Un `None`
+# explícito no debe llegar a `$set` porque rompería la lectura del documento.
+_NON_NULLABLE_NESTED_KEYS = (
+    PURCHASE_ENTRIES_SETTINGS_KEY,
+    PRICE_LABELS_SETTINGS_KEY,
+)
+
+_FISCAL_PROTECTED_PATHS = frozenset(
+    {
+        FISCAL_SETTINGS_KEY,
+        f"{FISCAL_SETTINGS_KEY}.enabled",
+        f"{FISCAL_SETTINGS_KEY}.country",
+        f"{FISCAL_SETTINGS_KEY}.regime",
+        f"{FISCAL_SETTINGS_KEY}.pricesIncludeTax",
+        FISCAL_PROPS_PATH,
+    }
+)
+
+
+def _is_protected_nested_path(path: str) -> bool:
+    if path in _FISCAL_PROTECTED_PATHS:
+        return True
+    return any(
+        path == key or path.startswith(f"{key}.")
+        for key in _NON_NULLABLE_NESTED_KEYS
+    )
+
+
+def _flatten_update(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Aplana diccionarios anidados a claves con punto para `$set` parcial.
+
+    Evita que actualizar `purchaseEntries.useBonus` o `priceLabels.price1`
+    reemplace todo el objeto y borre las claves hermanas.
+
+    Los `None` de los objetos anidados no nullable se omiten. En `fiscal`, solo
+    se protegen el objeto raíz y sus claves tipadas de primer nivel; las
+    sub-claves dentro de `fiscal.props` aceptan `None` y `fiscal.props == {}`
+    se emite explícitamente para permitir limpiar propiedades vía `PATCH`.
+    El resto de settings conserva el comportamiento actual: un `None` explícito
+    se escribe (por ejemplo `companyLogoUrl`).
+    """
+
+    flat: dict[str, Any] = {}
+    for key, value in data.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if value is None and _is_protected_nested_path(path):
+            continue
+        if isinstance(value, dict):
+            if value:
+                flat.update(_flatten_update(value, path))
+            elif path == FISCAL_PROPS_PATH:
+                flat[path] = {}
+        else:
+            flat[path] = value
+    return flat
 
 
 class AppSettingsRepository:
@@ -72,7 +136,9 @@ class AppSettingsRepository:
     async def update_app_setting_by_id(
         self, app_setting_id: str, app_setting: UpdateAppSetting
     ) -> AppSettingInDb | None:
-        update_data = app_setting.model_dump(exclude_unset=True)
+        update_data = _flatten_update(
+            app_setting.model_dump(exclude_unset=True)
+        )
         if not update_data:
             return await self.get_app_setting_by_id(app_setting_id)
 

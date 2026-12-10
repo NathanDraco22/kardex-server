@@ -1,3 +1,4 @@
+import logging
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,6 +9,11 @@ from regis_exception_handlers import register_exception_handlers
 from scalar_fastapi import get_scalar_api_reference
 
 load_dotenv()
+
+# Las URLs de webhooks de Discord y del bot de Telegram contienen tokens secretos;
+# forzamos a httpx/httpcore a WARNING para que no registren esas URLs a nivel INFO.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 current_mode = os.getenv("MODE")
 open_api_url = "/openapi.json"

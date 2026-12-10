@@ -180,7 +180,7 @@ def test_validate_adoptable_nickname_rejects_uppercase_database_name():
 
 
 def test_current_index_version_covers_core_settings_index():
-    assert mongo_indexes.CURRENT_INDEX_VERSION == 2
+    assert mongo_indexes.CURRENT_INDEX_VERSION >= 2
 
 
 @pytest.mark.asyncio

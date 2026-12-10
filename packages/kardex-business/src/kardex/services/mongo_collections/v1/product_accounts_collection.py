@@ -107,8 +107,11 @@ class ProductAccountsCollection(BaseMongoCollection):
         return result
 
     async def get_accounts_by_branch_id(
-        self, branch_id: str, product_ids: list[str], session: Any
+        self, branch_id: str, product_ids: list[str], session: Any = None
     ) -> list[dict[str, Any]]:
+        if not product_ids:
+            return []
+
         collection = self._collection
 
         cursor = collection.find(
@@ -123,18 +126,99 @@ class ProductAccountsCollection(BaseMongoCollection):
 
         return res
 
+    async def bulk_upsert_product_accounts(
+        self, product_accounts: list[dict], session: Any
+    ) -> None:
+        if not product_accounts:
+            return
+
+        collection = self._collection
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": account["branchId"],
+                    "productId": account["productId"],
+                },
+                {"$set": account},
+                upsert=True,
+            )
+            for account in product_accounts
+        ]
+        await collection.bulk_write(update_operations, session=session)
+
+    async def bulk_create_product_accounts_if_not_exist(
+        self, product_accounts: list[dict], session: Any
+    ) -> None:
+        if not product_accounts:
+            return
+
+        collection = self._collection
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": account["branchId"],
+                    "productId": account["productId"],
+                },
+                {"$setOnInsert": account},
+                upsert=True,
+            )
+            for account in product_accounts
+        ]
+        await collection.bulk_write(update_operations, session=session)
+
     async def get_product_accounts_by_product(
         self,
         product_id: str,
+        session: Any = None,
     ) -> list[dict[str, Any]]:
         collection = self._collection
         cursor = collection.find(
             {
                 "productId": product_id,
-            }
+            },
+            session=session,
         )
 
         return await cursor.to_list(length=None)
+
+    async def create_product_account_if_not_exist_with_session(
+        self,
+        branch_id: str,
+        product_id: str,
+        product_account: dict,
+        session: Any,
+    ) -> None:
+        collection = self._collection
+        await collection.find_one_and_update(
+            {
+                "branchId": branch_id,
+                "productId": product_id,
+            },
+            {"$setOnInsert": product_account},
+            return_document=ReturnDocument.AFTER,
+            session=session,
+            upsert=True,
+        )
+
+    async def reset_product_accounts_stock_and_cost_with_session(
+        self,
+        product_id: str,
+        session: Any,
+    ) -> None:
+        collection = self._collection
+        await collection.update_many(
+            {"productId": product_id},
+            {
+                "$set": {
+                    "currentStock": 0,
+                    "averageCost": 0,
+                    "lastCost": 0,
+                    "maximumCost": 0,
+                    "updatedAt": TimeTools.get_now_in_milliseconds(),
+                }
+            },
+            session=session,
+        )
 
     async def get_product_account_with_product_data(
         self, product_id: str, branch_id: str
@@ -716,54 +800,70 @@ class ProductAccountsCollection(BaseMongoCollection):
                         },
                         "lastCost": last_cost,
                         "averageCost": {
-                            "$convert": {
-                                "input": {
-                                    "$round": [
+                            "$cond": {
+                                "if": {
+                                    "$gt": [
                                         {
-                                            "$divide": [
+                                            "$add": [
+                                                {"$ifNull": ["$currentStock", 0]},
+                                                add_to_current_stock,
+                                            ]
+                                        },
+                                        0,
+                                    ]
+                                },
+                                "then": {
+                                    "$convert": {
+                                        "input": {
+                                            "$round": [
                                                 {
-                                                    "$add": [
+                                                    "$divide": [
                                                         {
-                                                            "$multiply": [
+                                                            "$add": [
+                                                                {
+                                                                    "$multiply": [
+                                                                        {
+                                                                            "$ifNull": [
+                                                                                "$currentStock",
+                                                                                0,
+                                                                            ]
+                                                                        },
+                                                                        {
+                                                                            "$ifNull": [
+                                                                                "$averageCost",
+                                                                                0,
+                                                                            ]
+                                                                        },
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "$multiply": [
+                                                                        add_to_current_stock,
+                                                                        last_cost,
+                                                                    ]
+                                                                },
+                                                            ]
+                                                        },
+                                                        {
+                                                            "$add": [
                                                                 {
                                                                     "$ifNull": [
                                                                         "$currentStock",
                                                                         0,
                                                                     ]
                                                                 },
-                                                                {
-                                                                    "$ifNull": [
-                                                                        "$averageCost",
-                                                                        0,
-                                                                    ]
-                                                                },
-                                                            ]
-                                                        },
-                                                        {
-                                                            "$multiply": [
                                                                 add_to_current_stock,
-                                                                last_cost,
                                                             ]
                                                         },
                                                     ]
                                                 },
-                                                {
-                                                    "$add": [
-                                                        {
-                                                            "$ifNull": [
-                                                                "$currentStock",
-                                                                0,
-                                                            ]
-                                                        },
-                                                        add_to_current_stock,
-                                                    ]
-                                                },
+                                                0,
                                             ]
                                         },
-                                        0,
-                                    ]
+                                        "to": "long",
+                                    }
                                 },
-                                "to": "long",
+                                "else": {"$ifNull": ["$averageCost", 0]},
                             }
                         },
                         "updatedAt": update_at,
@@ -826,6 +926,10 @@ class ProductAccountsCollection(BaseMongoCollection):
                             {
                                 "$match": {
                                     "isDeleted": False,
+                                    "$or": [
+                                        {"productType": "item"},
+                                        {"productType": {"$exists": False}},
+                                    ],
                                 }
                             }
                         ],
@@ -850,14 +954,56 @@ class ProductAccountsCollection(BaseMongoCollection):
                     }
                 },
                 {
+                    "$lookup": {
+                        "from": "Products",
+                        "localField": "productId",
+                        "foreignField": "id",
+                        "pipeline": [
+                            {
+                                "$match": {
+                                    "isDeleted": False,
+                                    "$or": [
+                                        {"productType": "item"},
+                                        {"productType": {"$exists": False}},
+                                    ],
+                                }
+                            }
+                        ],
+                        "as": "product",
+                    }
+                },
+                {"$unwind": "$product"},
+                {
                     "$group": {
                         "_id": branch_id,
                         "total": {
                             "$sum": {
-                                "$multiply": [
-                                    "$currentStock",
-                                    "$averageCost",
-                                ],
+                                "$floor": {
+                                    "$add": [
+                                        {
+                                            "$divide": [
+                                                {
+                                                    "$multiply": [
+                                                        "$currentStock",
+                                                        "$averageCost",
+                                                    ],
+                                                },
+                                                {
+                                                    "$max": [
+                                                        {
+                                                            "$ifNull": [
+                                                                "$product.priceUnitFactor",
+                                                                1,
+                                                            ]
+                                                        },
+                                                        1,
+                                                    ]
+                                                },
+                                            ]
+                                        },
+                                        0.5,
+                                    ]
+                                }
                             },
                         },
                         "count": {"$sum": 1},
@@ -870,7 +1016,7 @@ class ProductAccountsCollection(BaseMongoCollection):
         await cursor.close()
 
         if result:
-            return result[0]["total"]
+            return int(round(result[0]["total"]))
 
         return 0
 

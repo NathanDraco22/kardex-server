@@ -1,5 +1,508 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-10 (Sincronización `main` → `lite-multi-tenant`)
+### Objetivo
+Integrar en la rama `lite-multi-tenant` los 91 commits acumulados en `main` (`040157b`) preservando todas las invariantes multi-tenant (database-per-tenant, caché aislado por tenant, eliminación del scheduler y `services_initializer.py`, índices versionados y contexto de tenant en tareas de fondo).
+
+### Resumen Técnico
+- **Resolución de 18 conflictos:**
+  - Mantenidos eliminados `app/core/scheduler/daily_report_maker.py` y `app/core/services_initializer.py`.
+  - Integrados `require_settings_access` en `app_settings_router.py` e `integrations_router.py`, `AppNotifier` multi-proveedor (Telegram/Mattermost/Discord + cierre de turno), `onion-config.toml`, `regis_exception_handlers.py`, `tools/__init__.py`, `app_settings_tool.py` (con retorno `AppSettingInDb | None` en `refresh_current_app_settings`), `process_credit_note.py` y documentación (`GEMINI.md`, `wiki/INDEX.md`, `wiki/operations.md`, `wiki/security.md`).
+  - Actualizado `mongo_indexes.py` a `CURRENT_INDEX_VERSION = 3` incorporando `PurchaseEntriesCollection`, `InvoiceCancellationRequestsCollection`, `ReceiptCancellationRequestsCollection`, `ShiftsCollection`, `ShiftCashMovementsCollection` y `BankAccountsCollection`.
+- **Ajustes de compatibilidad multi-tenant:**
+  - `app/api/v1/shifts/shifts_controller.py`: envuelto `AppNotifier().notify_shift_closed` en `run_with_tenant_context` dentro de `BackgroundTasks`.
+  - `app/core/runtime_flags.py` y `purchase_entry_manager.py`: soporte seguro para `AppSettingInDb | None`.
+  - `BaseMongoCollection`: agregados `@_collection.setter` y `@_collection.deleter` (`_collection_override`) para compatibilidad con mocks de tests sin alterar la resolución dinámica por tenant en producción.
+  - Tests ajustados a multi-tenant: `test_migrate_runner.py`, `test_lifespan_negative_env.py`, `test_negative_stock_sync.py`, `test_receipt_application_integration.py`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: exit code 0 (0 errores).
+- `pytest -q`: **1004 passed**, 18 skipped (solo 2 fallos preexistentes en `test_discord_service.py` provenientes de `main` por cambio de `username`/`avatar_url` en `DiscordService`).
+
+## Fecha: 2026-12-09 (Separación de Templates en `AppNotifier` y Notificación de Cierre de Turno)
+### Objetivo
+Extraer los templates de mensajes de `app/core/app_notifier/app_notifier.py` a `app/core/app_notifier/notifier_templates.py` y agregar una notificación automática con los resultados consolidados al cerrar un turno.
+
+### Resumen Técnico
+- **`app/core/app_notifier/notifier_templates.py`**:
+  - Movidos `month_es`, `build_test_message_template`, `adjustment_template`, `daily_report_template` y `executive_report_template`.
+  - Agregado `shift_closed_template(shift: ShiftInDb)` con encabezado de sucursal/documento/responsables, desglose de facturas, recibos, movimientos de caja, devoluciones/notas de crédito, arqueo de efectivo (esperado, contado, diferencia) y `grandTotal`.
+- **`app/core/app_notifier/app_notifier.py`**:
+  - Delegación de armado de mensajes a `notifier_templates.py` y nuevo método `AppNotifier.notify_shift_closed(shift)` despachado por el canal `"report"`.
+- **`app/api/v1/shifts/shifts_router.py` & `shifts_controller.py`**:
+  - Inyectado `BackgroundTasks` en `POST /api/v1/shifts/{shift_id}/close` (`bg_tasks: BackgroundTasks | None = None` en `ShiftsController.close_shift`) para encolar `AppNotifier().notify_shift_closed(result)` en segundo plano.
+- **`test/test_app_notifier_channels.py`**:
+  - Agregadas pruebas unitarias para renderizado de templates, formato de `shift_closed_template` (cuadrado, sobrante, faltante, notas) y despacho multi-proveedor de `notify_shift_closed`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_app_notifier_channels.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_app_notifier_channels.py test/test_shifts.py -q`: `48 passed in 1.95s`
+
+## Fecha: 2026-12-08 (Reporte de Ventas y Flujos Multisucursal en `/reports/total-results-by-date-range`)
+### Objetivo
+Extender `GET /api/v1/reports/total-results-by-date-range` para soportar consultas multisucursal (`branchIds` o todas las sucursales cuando se omite `branchId`) y devolver opcionalmente el desglose resumido por sucursal (`branchBreakdown`) manteniendo retrocompatibilidad con `branchId`.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/repos/v1/common/filter_params/`**:
+  - `report_filter_params.py`: `TotalsFilterParams.branchId` pasa a `str | None = None` y se agregan `branchIds: str | None = None` e `includeBranchBreakdown: bool = False`.
+  - `invoice_filter_params.py`, `receipt_filter_params.py`, `shift_cash_movement_filter_params.py`: agregado `branchIds: list[str] | None = None`.
+- **Colecciones, DataSources y Repositorios**:
+  - `query_builder.py`, `invoices_collection.py`, `receipts_collection.py`, `shift_cash_movements_collection.py`: soporte para `branchIds` (`{"$in": ...}`).
+  - `expenses`, `devolutions`, `credit_notes` (collection/datasource/repository): `branch_id: str | list[str] | None = None`.
+- **`app/api/v1/reports/responses.py` & `reports_controller.py`**:
+  - Nuevo modelo `BranchTotalsSummary` y `TotalsResult.branchBreakdown` (`TotalsResult.branchId: str | None = None`).
+  - `ReportsController._resolve_branch_target` y `_build_branch_breakdown` calculan en paralelo los totales por sucursal (ventas contado/crédito, abonos, gastos, movimientos de caja, devoluciones, notas de crédito y flujo neto de caja).
+- **`test/test_reports_multi_branch.py`**:
+  - Pruebas unitarias para `branchId` único, `branchIds` múltiples con `includeBranchBreakdown=True` y consulta global sin filtro de sucursal.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_reports_multi_branch.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_reports_multi_branch.py -q`: `3 passed`.
+
+## Fecha: 2026-12-07 (Fix Error 500 en preview de cierre de turno por `$regexReplace`)
+### Objetivo
+Resolver el error 500 (`pymongo.errors.OperationFailure: Unrecognized expression '$regexReplace'`, código 168) al consultar `GET /api/v1/shifts/{shift_id}/preview` en servidores con versiones de MongoDB anteriores a 4.4.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/services/mongo_collections/v1/shift_cash_movements_collection.py`**:
+  - Se eliminó `_opening_balance_expression()` (que dependía de `$regexReplace`, `$trim` y `$toLower` en MongoDB) y la constante duplicada `OPENING_BALANCE_REASON`.
+  - `get_type_totals_by_shift` y `get_type_totals_by_users_and_date` ahora agrupan en MongoDB únicamente por `type` y `reason` (y `userId` en el reporte por usuario).
+  - Se agregó `_regroup_movement_totals(..., include_user_id=...)` reutilizando `is_opening_balance_reason` de `kardex.core.shift_register.shift_totals` en Python, manteniendo exactamente el mismo formato de salida y tolerando `reason` nulo o no-string.
+- **`test/test_shifts.py`**:
+  - Agregado `test_shift_cash_movements_collection_avoids_regex_replace_and_regroups` para verificar que los pipelines no usen `$regexReplace`/`$addFields` y reagrupen correctamente variantes de `"Saldo Inicial"`.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_shifts.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `import main`: OK.
+- `pytest test/test_shifts.py test/test_composite_users_cash_arqueo.py -q`: `24 passed in 2.60s`.
+
+## Fecha: 2026-12-07 (Integración Discord por webhook como proveedor de notificaciones)
+### Objetivo
+Agregar Discord como tercera integración de notificaciones, independiente de Telegram y Mattermost, con la misma lógica de reportes diarios/ejecutivos y ajustes de inventario. Discord usa **webhooks** (no bot ni token de entorno): uno para reportes y otro para ajustes, configurables desde la pantalla de Integraciones y persistidos en el documento `Integrations`.
+
+### Resumen Técnico
+- **Modelo de dominio** (`kardex/repos/v1/integrations/models/integration_model.py`): nuevo `DiscordIntegration` (`isActive`, `reportWebhookUrl`, `adjustmentWebhookUrl`) con `field_validator` compartido `_normalize_discord_webhook`. `BaseIntegration` agrega `discord` con `Field(default_factory=DiscordIntegration)` y `UpdateIntegration` lo expone opcional. Telegram y Mattermost no se tocaron.
+- **Validación de webhooks:** `strip`; vacío permitido; si no, `urlparse` exige `https`, host oficial (`discord.com`, `discordapp.com` o subdominios `.discord.com`/`.discordapp.com`) y ruta estricta `/api/webhooks/<id>/<token>` (ver corrección H4). Se rechazan `http://`, otros hosts y rutas incompletas.
+- **Barrel** (`kardex/repos/v1/integrations/__init__.py`): exporta `DiscordIntegration`.
+- **`app/services/discord_service.py`** (nuevo): singleton con patrón `__new__`, sin estado ni variables de entorno. `send_message(webhook_url, text)` hace `POST` directo con `Content-Type: application/json`, payload `{"content", "username": "Kardex", "allowed_mentions": {"parse": []}}`, timeout `2.0s`, acepta `200/204`, captura `(httpx.HTTPError, httpx.InvalidURL)` y registra `logger.warning` **solo con el status o un texto genérico**, sin URL ni token; nunca lanza.
+- **Chunking:** función pura de módulo `split_message(text, limit=1900)` (exportada para QA): `[text]` si cabe; cortes preferentes por saltos de línea conservándolos; líneas individuales mayores al límite se parten en trozos de `limit`; sin fragmentos vacíos. `send_message` envía los fragmentos en orden con `await` secuencial. Texto vacío devuelve `[]`.
+- **`app/services/__init__.py`**: exporta `DiscordService`.
+- **`message_formatter.py`**: la función pública pasa a `to_standard_markdown()` (misma regex y docstring, ahora menciona Mattermost y Discord); se mantiene `to_mattermost_markdown = to_standard_markdown` por compatibilidad.
+- **`AppNotifier`**: `Provider = Literal["telegram", "mattermost", "discord"]`. `_dispatch` agrega Discord de forma independiente: si `discord.isActive`, elige `reportWebhookUrl` para reportes o `adjustmentWebhookUrl` para ajustes y envía `to_standard_markdown(message)`. Telegram sigue con texto original y Mattermost con `to_standard_markdown`; se conserva `asyncio.gather(..., return_exceptions=True)` y el log de `type(result).__name__`. `notify_test_message("discord")` usa `reportWebhookUrl`.
+- **API**: `POST /integrations/discord/test` (`IntegrationsController.send_discord_test_message`) junto a los endpoints de Telegram/Mattermost. Todo el router mantiene `require_settings_access`.
+- **Documentación:** `wiki/modules/INDEX.md`, `wiki/security.md`, `packages/kardex-business/README.md` y `README_ES.md` actualizados. OKF: nuevo `backend/python_fastapi/patterns/discord_service.md`, `patterns/INDEX.md`, `README.md` (conteo 26 → 27), referencia cruzada desde `mattermost_service.md` y `log.md`.
+
+### Correcciones post-revisión (H1/H4)
+- **H1 (fuga de secreto):** `app/main.py` fija `logging.getLogger("httpx")` y `logging.getLogger("httpcore")` en `WARNING` para que no registren a nivel INFO las URLs de webhooks de Discord ni del bot de Telegram, que contienen tokens.
+- **H4 (validación):** `_normalize_discord_webhook` exige la ruta estricta `/api/webhooks/<id>/<token>` con regex `^/api/webhooks/\d+/[A-Za-z0-9_-]+/?$`; rechaza `/api/webhooks/`, `/api/webhooks/123` y `/api/webhooks/abc/token`. Hosts oficiales y contrato sin cambios.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- Tests: propiedad del QA; el implementador **no** ejecutó `pytest`.
+- Comprobaciones manuales (sin pytest): `split_message` devuelve `['hola mundo']`, `[]` para vacío, `[1900, 1900, 200]` para una línea de 4000 y respeta el límite en mensajes multilínea; la validación acepta hosts oficiales `https` con `/api/webhooks/<id>/<token>` (incluye `?wait=true` y slash final) y rechaza `http://`, hosts ajenos y rutas incompletas. `logging.getLogger("httpx").level == logging.WARNING` tras importar `app.main`.
+- Sin dependencias nuevas (`httpx` ya estaba). Sin commit.
+
+## Fecha: 2026-12-07 (Integración Mattermost como proveedor de notificaciones)
+### Objetivo
+Agregar Mattermost como proveedor de notificaciones independiente de Telegram, con la misma lógica de envío (reportes diarios, reportes ejecutivos y ajustes de inventario), pero con `url`, `botToken` y canales configurables desde la pantalla de Integraciones y persistidos en el documento `Integrations`. Ambos proveedores pueden estar activos a la vez, cada uno con su propio `isActive`, `reportId` y `adjustmentId`.
+
+### Resumen Técnico
+- **Modelo de dominio** (`kardex/repos/v1/integrations/models/integration_model.py`): nuevo `MattermostIntegration` (`isActive`, `url`, `botToken`, `reportId`, `adjustmentId`) con `field_validator` que normaliza `url` (`strip` + `rstrip("/")`) y `botToken` (`strip`). `BaseIntegration` agrega `mattermost` y `UpdateIntegration` lo expone como opcional. `telegram` y `mattermost` usan `Field(default_factory=...)` para evitar defaults mutables compartidos. `IntegrationInDb` no cambió: los documentos antiguos reciben el subdocumento por default.
+- **Barrel** (`kardex/repos/v1/integrations/__init__.py`): exporta `MattermostIntegration` y `TelegramIntegration`.
+- **`app/services/mattermost_service.py`** (nuevo): singleton con patrón `__new__` (sin leer entorno), `send_message(base_url, bot_token, channel_id, text)` → `POST {base_url}/api/v4/posts` con `Authorization: Bearer`, timeout `2.0s`, acepta `200/201`, captura `(httpx.HTTPError, httpx.InvalidURL)` y registra `logger.warning` **sin token ni body**.
+- **`app/core/app_notifier/message_formatter.py`** (nuevo): `to_mattermost_markdown()` convierte énfasis simple `*texto*` a `**texto**` con regex conservadora, sin tocar `**...**`, `_cursiva_`, URLs ni saltos de línea.
+- **`AppNotifier`**: se eliminó el early-return global por `telegram.isActive`; un helper privado `_dispatch(channel_kind, message, provider)` construye el mensaje una sola vez y despacha a cada proveedor activo con canal configurado, usando `asyncio.gather(..., return_exceptions=True)` para que el fallo de uno no bloquee al otro. `notify_daily_report`/`notify_executive_report` usan `reportId`; `notify_adjustments` usa `adjustmentId`. `notify_test_message(provider="telegram")` conserva el texto y comportamiento previos y agrega el envío exclusivo a Mattermost con el texto convertido.
+- **API**: `POST /integrations/mattermost/test` (`IntegrationsController.send_mattermost_test_message`) junto al ya existente `/integrations/telegram/test`.
+- **Documentación**: `wiki/modules/INDEX.md`, `wiki/security.md`, `wiki/operations.md` aclaran que la configuración de Mattermost vive en Integrations y **no** usa variables de entorno; `packages/kardex-business/README.md` y `README_ES.md` actualizados. OKF: nuevo `backend/python_fastapi/patterns/mattermost_service.md`, indice y bitácora del repo `okf_tec`.
+- **Sin dependencias nuevas** (`httpx` ya estaba). Sin cambios en `IntegrationInDb` ni en el flujo de repositorios/datasources.
+
+### Correcciones post-revisión (H1/H4/H7)
+- **H1 (seguridad):** todo el router de `integrations` declara `dependencies=[Depends(require_settings_access)]` (módulo Configuraciones), igual que `app_settings`, porque `GET /integrations` expone el `botToken`. La wiki (`security.md`, `modules/INDEX.md`, `INDEX.md`) ya no lista el módulo como "sin guard".
+- **H4 (validación):** `MattermostIntegration.url` valida con `urlparse` que una URL no vacía sea absoluta `http(s)` (`scheme` + `netloc`) y lanza `ValueError` en caso contrario; `MattermostService` captura `(httpx.HTTPError, httpx.InvalidURL)` porque `InvalidURL` no hereda de `HTTPError`.
+- **H7 (trazabilidad):** `AppNotifier._dispatch` inspecciona los resultados de `asyncio.gather(..., return_exceptions=True)` y registra `logger.warning(..., type(result).__name__)`, sin tokens, URLs ni contenido del mensaje.
+- **Suite:** creada y ejecutada por QA; quedó en **817 passed**.
+
+### Verificación
+- Rama `main`.
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- Tests: propiedad del QA; suite completa en **817 passed** (el implementador no ejecuta `pytest`).
+
+## Fecha: 2026-12-05 (`allowNegativeStock` de AppSettings como única fuente)
+### Objetivo
+Convertir `AppSettings.allowNegativeStock` en la única fuente de verdad para permitir stock negativo en facturas, sin alterar el flujo actual de facturación: la salida sigue leyendo `KardexConfig.letInvoiceWithNegative`, pero ese valor ahora se sincroniza desde AppSettings al arrancar y tras cada POST/PATCH/DELETE de app-settings. **Se eliminó por completo el impacto de `LITE_MODE` y `LET_NEGATIVE` sobre los negativos**; esta entrada supersede las menciones históricas de esta bitácora que decían que el entorno decidía el stock negativo.
+
+### Resumen Técnico
+- **`NegativeStockPolicy` (`core/policies/inventory/negative_stock_policy.py`):** policy pura; `settings=None` → `False`, en caso contrario `bool(settings.allowNegativeStock)`. Exportada en el barrel de `inventory` y en `core/policies/__init__.py`.
+- **`app/core/runtime_flags.py`:** `sync_negative_stock_flag(settings)` copia la decisión de la policy a `KardexConfig.letInvoiceWithNegative`.
+- **`AppSettingsTool.refresh_current_app_settings()`:** ahora devuelve el `AppSettingInDb` recargado (antes `None`), sin cambiar el cacheo.
+- **`app/core/services_initializer.py`:** al final del arranque captura el settings recargado y sincroniza la bandera. Es la única escritura durante el arranque.
+- **`app/app_lifespan.py`:** se eliminaron las asignaciones de `letInvoiceWithNegative` de las ramas `LITE_MODE` y se eliminó el bloque `LET_NEGATIVE`. `LITE_MODE` solo conserva `followTransaction` y `createFullProductProfile`.
+- **`app_settings_controller.py`:** POST, PATCH y DELETE refrescan el caché y ejecutan `sync_negative_stock_flag`; firmas y respuestas intactas.
+- **Sin cambios** en `process_invoice.py`, `inventory_batch_transformer.py` ni `kardex_config.py`. Órdenes, traslados, devoluciones, notas de crédito y ajustes conservan su comportamiento.
+- **Tests:** nuevos `test/test_negative_stock_policy.py`, `test/test_negative_stock_sync.py` y `test/test_lifespan_negative_env.py`; `test/test_policies_public_api.py` actualizado para el nuevo export.
+- **Riesgo aceptado (MEDIO):** un tenant Lite con `allowNegativeStock=false` persistido (default) deja de permitir negativos al desplegar; no hay migración, el admin debe activar el switch. Además, la sincronización es por proceso (in-memory), igual que `AppSettingsTool`; con `--workers N` un PATCH solo actualiza al worker que lo atendió.
+- **Observación (MEDIO):** si el refresh falla tras un POST ya persistido, la respuesta puede ser 500; mismo patrón preexistente en PATCH/DELETE. No se modificó para mantener el alcance mínimo.
+- **Observación (BAJO):** el test de regresión del lifespan parte de `letInvoiceWithNegative=False`; podría añadirse el caso complementario con valor inicial `True` para cubrir una futura asignación incondicional a `False`.
+
+### Verificación
+- Rama `main`; stash `allowNegativeStock AppSettings source + env cleanup` aplicado limpiamente.
+- `ruff check packages/kardex-business/src/kardex/ app/` + tests nuevos: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `PYTHONPATH=app python -c "import main; print('OK')"`: **OK**
+- Tests impactados: `42 passed` (lifespan + policies + sync + app-settings policy), `107 passed` (app-settings + facturación) y `111 passed` (cash movements, receipts, credit notes, devolutions). Sin fallos.
+- Regresión del lifespan comprobada contra el código anterior: el test falla con `HEAD` y pasa con el cambio.
+
+## Fecha: 2026-12-04 (Script de sincronización de `ProductSaleProfiles` hacia `ORIGIN_BRANCH`)
+### Objetivo
+Asegurar mediante un script CLI que todo producto que tenga un `ProductSaleProfile` en cualquier otra sucursal también exista en `ORIGIN_BRANCH`, respetando sin sobrescribir los perfiles que ya existan en `ORIGIN_BRANCH`.
+
+### Resumen Técnico
+- **Script (`tools/sync_origin_sale_profiles.py`):** consulta `ProductSaleProfiles` de las demás sucursales (o las indicadas con `--source-ids`), excluye los `productId` ya presentes en `--origin-id`, omite productos eliminados/inexistentes en `Products` (salvo `--include-deleted`), elige de forma determinística el perfil fuente (`salePrice > 0`, mayor `updatedAt`, `branchId`) e inserta en lotes mediante `bulk_write` con `UpdateOne(..., {"$setOnInsert": ...}, upsert=True)`. Soporta `--dry-run`.
+- **Tests:** agregado `test/test_sync_origin_sale_profiles.py` (`4 passed`).
+
+### Verificación
+- `ruff check tools/sync_origin_sale_profiles.py test/test_sync_origin_sale_profiles.py packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_sync_origin_sale_profiles.py -q`: **4 passed**
+
+## Fecha: 2026-12-02 (Cuentas y perfiles por defecto en `create_product` con módulo de compras activo)
+### Objetivo
+Cuando el módulo de compras (`purchaseEntries.enabled`) está activo en `AppSettings`, asegurar que `create_product` (`POST /api/v1/products`) cree automáticamente `ProductAccountInDb` y `ProductSaleProfileInDb` con valores por defecto (`0`) en todas las sucursales.
+
+### Resumen Técnico
+- **`ProductsRepository.create_product` (`packages/kardex-business/src/kardex/repos/v1/products/products_repository.py`):** consulta `AppSettingsTool().get_current_app_settings()` y evalúa `AppSettingsPolicy(app_settings).use_purchase_entries`. Si `createFullProductProfile` o `use_purchase_entries` es `True`, delega en `process_create_product(create_product)`.
+- **`process_create_product` (`packages/kardex-business/src/kardex/lite/core/product_register/process_create_product.py`):** completado `salePrice5=0`, `salePrice6=0` y `updatedAt=now_in_milliseconds` en `ProductSaleProfileInDb`.
+- **Tests:** agregado `test/test_create_product_purchase_module.py`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_create_product_purchase_module.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_create_product_purchase_module.py test/test_product_types.py test/test_purchase_entries.py -q`: **82 passed**
+
+## Fecha: 2026-12-02 (Precios extra 5/6 y etiquetas visuales `priceLabels`)
+### Objetivo
+Agregar `useExtraPrices` y `priceLabels` en `AppSettings`, extender perfiles de venta y transferencias con `salePrice5`/`salePrice6`, y permitir niveles de precio hasta 6 en condiciones y compras. Los backends no aplican reglas de negocio de precios: solo persisten y propagan los datos.
+
+### Resumen Técnico
+- **`AppSettings`:** `useExtraPrices: bool = False`; submodelos `PriceLabelsSettings` (`price1..price6`, defaults `"Precio N"`) y `UpdatePriceLabelsSettings`. `priceLabels` es solo visual: no hay `max_length` ni validadores en backend; el límite de 8 caracteres vive en el frontend.
+- **Flatten (`app_settings_repository.py`):** `_NON_NULLABLE_NESTED_KEYS = ("purchaseEntries", "priceLabels")`; `_is_protected_nested_path` evita escribir `None` en objetos anidados no nullable.
+- **Perfiles y transferencias:** `salePrice5`/`salePrice6` en `BaseProductSaleProfile`, `UpdateProductSaleProfile` y `TransferItem`; `process_incoming_transfer` copia ambos al perfil destino.
+- **Condiciones y compras:** `PriceCondition.priceLevel` y `selectedPriceLevel` de `CreatePurchaseEntryItem`/`PurchaseEntryItem` aceptan hasta 6; `SALE_PRICE_FIELDS` incluye 5/6 y la aprobación de compras inicializa ambos en 0 al crear un perfil.
+- **Tests:** nuevo `test/test_extra_prices_and_labels.py`; `test_price_conditions.py` actualizado para aceptar 5/6 y rechazar 7.
+- **Riesgo aceptado (ALTO-2):** no se modificó `process_incoming_transfer` para distinguir claves ausentes; una transferencia legacy o de `lite` sin `salePrice5/6` puede escribir 0 en el destino si este ya tiene valores configurados. Se asume que no habrá esos documentos después de configurar 5/6; si se habilita `lite`, corregir con `item.model_fields_set`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/` + archivos tocados: `All checks passed!`
+- `ruff check packages/kardex-business/src/kardex/ app/ test/`: 3 E402 preexistentes en `test/test_user_roles.py` (archivo no modificado).
+- `ty check`: `All checks passed!`
+- `pytest -q`: **660 passed**
+
+## Fecha: 2026-12-01 (Impuesto global en `AppSettings` e integración en Entradas por Compra)
+### Objetivo
+Agregar la configuración global del impuesto (`taxName`, por defecto `"IVA"`, y `taxRate`, por defecto `15.0`) en `AppSettings` y aplicarlo en el cálculo de costos efectivos y totales de **Entradas por Compra (`purchase_entries`)**.
+
+### Resumen Técnico
+- **`AppSettings` (`app_setting_model.py`):** agregados `taxName: str = Field(default="IVA", min_length=1, max_length=24)` y `taxRate: float = Field(default=15.0, ge=0, le=100)` en `BaseAppSetting` y `UpdateAppSetting`.
+- **`PurchaseEntryPricingPolicy` (`core/policies/inventory/purchase_entry_pricing_policy.py`):** extendidos `PurchaseEntryLineCalculation` y `PurchaseEntryTotalsCalculation` con `taxAmount: int`; `calculate_line` y `calculate_totals` aplican `tax_basis_points` (half-up) después de descuentos globales para sumarlo al costo efectivo de inventario (`finalLineTotal`, `effectiveBaseUnitCost`, `effectivePriceUnitCost`) y al `total` del documento.
+- **Modelos y Manager (`purchase_entry_model.py`, `_shared.py`, `purchase_entry_manager.py`, `process_purchase_entry_approval.py`):** agregados `applyTax`, `taxAmount`, `taxName` y `taxRate` con snapshot al crear/editar compras y recálculo en aprobación usando la tasa almacenada en el documento.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_purchase_entries.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest -q test/test_purchase_entries.py test/test_purchase_entry_unit_snapshots.py`: **66 passed**
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — alineación de sucursal con Entradas)
+### Objetivo
+Simplificar la resolución de sucursal de `purchase_entries` al patrón de `entry_docs`, por decisión del usuario: `auth_middleware` + `Depends(get_branch_id)` (`X-Branch`/`branch-id`) + actor desde el JWT; la existencia de la sucursal se valida solo en el manager. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Controller:** eliminados `PurchaseEntryBranchAccessPolicy`, `BranchesTool`, `UsersRepository`, `UsersDataSource`, `UserInDbWithRole`, `_resolve_user`, `_validate_branch` y `_authorize_branch`. `_resolve_actor(req)` ahora es síncrono y arma `UserInfo` con `req.state.auth_user_id`/`auth_username`; si falta cualquiera responde `401`, sin consultar la base. `get_paginated`, `get_by_id`, `update` y `delete` ya no reciben `req`; `create`, `approve` y `cancel` lo conservan para el actor. El singleton ya no inyecta `users_repo`.
+- **Router:** se mantienen `Depends(get_branch_id)` y `branch_id` en los 7 endpoints; `Request` solo queda en `POST ""`, `POST /approve` y `POST /cancel`.
+- **Policies:** eliminado `core/policies/purchase_entries/` (`branch_access_policy.py` y `__init__.py`), su export en `core/policies/__init__.py` y su entrada en `test/test_policies_public_api.py`. `PurchaseEntryFeaturePolicy` y `PurchaseEntryPricingPolicy` siguen en `core/policies/inventory/` sin cambios.
+- **Tests:** eliminado `test/test_purchase_entry_branch_access_policy.py`. `test/test_purchase_entries_http.py` conserva `X-Branch`/`branch-id` (`200`), sin header (`400`) e introspección de las 7 rutas, agrega `createdBy` desde el JWT (ignorando un `createdBy` del body) y `401` sin auth, y ya no prueba ownership/Admin/root. `test/test_purchase_entries.py` ajusta firmas del controller y elimina los `403`/`404` por `user.branches`/Admin/root; los flujos de negocio y la validación de sucursal del manager quedan intactos. Ningún test usa `kardexCtx` ni la policy eliminada.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta el modelo simplificado (JWT + `get_branch_id`, existencia validada en el manager, sin `user.branches`).
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **628 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `refactor(server): align purchase branch resolution with entry docs`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección A-02)
+### Objetivo
+Corregir el hallazgo **A-02 (ALTO)**: el bypass de sucursal de `root` se resolvía por `username`, permitiendo que una cuenta no-root llamada `root` operara cualquier sucursal. Sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **Política:** `PurchaseEntryBranchAccessPolicy.evaluate` recibe `user_id: str | None = None` en lugar de `username`; el bypass usa `(user_id or "").strip() == "root"` (exacto, case-sensitive) y se conserva el bypass de `role_name == "Admin"`. El docstring aclara que el root real se identifica por `id="root"` y usa `username="Neptuno"`.
+- **Controller:** `PurchaseEntriesController._validate_branch` pasa `user_id=user.id`; `user.username` sigue usándose solo como nombre visible del actor.
+- **Tests:** nuevo `test/test_purchase_entry_branch_access_policy.py` cubre root por ID sin sucursales, usuario no-root con username `root`, `Admin` sin lista, `Vendedor` con `branches=[]` y coincidencia case-sensitive. `test/test_purchase_entries_http.py` agrega root por ID (`200`) y usuario autenticado con username `root` e id distinto (`403`); el override de auth usa el mismo usuario que devuelve el repo.
+- **Docs:** `wiki/modules/purchase_entries.md` documenta que el bypass de root se resuelve por `id`, no por username, y lista los nuevos casos de prueba.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ruff check` sobre los tests tocados: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: OK (sin salida, exit 0)
+- `pytest test/ -q`: **640 passed**
+
+### Notas
+- Un commit en `feat/purchase-entries`: `fix(server): identify root by user id in purchase branch policy`.
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — corrección de revisión backend)
+### Objetivo
+Corregir los hallazgos aprobados **C-01, A-01, M-03 y M-04** del reporte de revisión del módulo, sin tocar frontend, sin merge/push y manteniendo la rama `feat/purchase-entries`.
+
+### Resumen Técnico
+- **C-01 (sucursal):** los 7 endpoints de `/purchase-entries` resuelven la sucursal con `Depends(get_branch_id)` (`X-Branch`/`branch-id`) y la pasan al controller. Se eliminó `_resolve_branch_id` y el uso de `kardexCtx`; no se registró `multi_tenant_middleware`. El controller valida usuario autenticado (`401`), existencia de la sucursal con `BranchesTool` (`404`) y pertenencia con `PurchaseEntryBranchAccessPolicy` (`403`). La política vive en `core/policies/purchase_entries/branch_access_policy.py`.
+- **A-01 (perfiles):** nueva lectura en bloque `ProductSaleProfilesCollection.fetch_product_sale_profiles_by_branch_products_with_session(branchId, productIds, session)` con `$in` y deduplicación. La aprobación filtra primero los ítems con `updatedSalePrice > 0`, hace una sola consulta y arma el mapa `(branchId, productId) -> perfil` usado para `previousSalePrice` y el plan de actualización.
+- **M-03 (snapshots):** `resolve_unit_metadata` deriva `unitName` del `conversionFactor` validado (base o `extraUnit` coincidente) e ignora el `unitName` del cliente; `priceUnitName` sale del `extraUnit` cuyo factor coincide con `priceUnitFactor` (factor 1 o sin coincidencia → unidad base). `standardUnitName`/`standardUnitFactor` conservan la unidad por defecto del producto.
+- **M-04 (settings):** `_flatten_update` omite los `None` de `purchaseEntries` y sus banderas. Un PATCH solo con `null` no escribe nada; un PATCH mixto escribe solo las banderas no nulas y conserva las hermanas. El resto de settings nullable mantiene el comportamiento previo.
+
+### Decisión sobre `branches=[]`
+`branches=[]` significa **ninguna sucursal asignada**, no "todas": el frontend exige al menos una al crear usuarios y filtra por `user.branches.contains(...)`. Los roles `Admin` y el usuario `root` pueden operar cualquier sucursal existente, igual que el selector multi-sucursal del frontend. La semántica quedó documentada en `wiki/modules/purchase_entries.md`.
+
+### Tests
+- Nuevo `test/test_purchase_entries_http.py`: `X-Branch` válido, `branch-id` legacy, sin header (`400`), sucursal ajena (`403`), inexistente (`404`), usuario sin sucursales (`403`), admin sin lista (`200`) e introspección de las 7 rutas con `get_branch_id`.
+- `test/test_purchase_entries.py`: validación de controller (`403`/`404`), lectura en bloque de perfiles solo para ítems editados, cero lecturas sin ediciones y `$in` deduplicado en la colección.
+- Nuevo `test/test_purchase_entry_unit_snapshots.py`: `defaultUnitIndex != priceUnitIndex`, `priceUnitFactor` `30`/`1`, factor sin `extraUnit` y `unitName` conflictivo del cliente.
+- Nuevo `test/test_app_settings_purchase_entries_null.py`: `purchaseEntries`/banderas `null`, banderas hermanas, `AppSettingInDb` válido y `None` en otros settings.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `python -c "import main"`: `IMPORT_OK`
+- `pytest test/ -q`: **633 passed**
+
+### Notas
+- Sin merge, push, rebase ni reset; el checkout original y el frontend no se tocaron.
+- Wiki del módulo: `wiki/modules/purchase_entries.md` (enlazada desde `wiki/modules/INDEX.md`).
+
+## Fecha: 2026-12-01 (Módulo Ingreso por Compras — Fase 1 backend)
+### Objetivo
+Implementar el backend del módulo "Entrada por Compra a Proveedor": settings anidados, políticas puras de precio/features, colección `PurchaseEntries`, flujo `pending → approved/cancelled` con aprobación transaccional, gasto/CxP opcional e integración con historial por producto.
+
+### Resumen Técnico
+- **Settings:** `PurchaseEntrySettings`/`UpdatePurchaseEntrySettings` dentro de `AppSettingInDb`; `AppSettingsRepository` aplana actualizaciones anidadas a claves con punto (`purchaseEntries.useBonus`) para no borrar banderas hermanas. `AppSettingsPolicy` expone `purchaseEntries`/`usePurchaseEntries`.
+- **Policies:** `core/policies/inventory/purchase_entry_pricing_policy.py` (half-up, `effectiveBaseUnitCost` y `effectivePriceUnitCost` independientes, `calculate_totals` sobre `netLineTotal`) y `purchase_entry_feature_policy.py` (enforcement de módulo/bonificación/descuentos/precio de venta). Exportadas en `core/policies/__init__.py`.
+- **Datos:** `PurchaseEntry`, `PurchaseEntryItem` embebido, DTOs, `PurchaseEntryFilterParams`, `PurchaseEntriesCollection` con índices (incluye único parcial de `supplierDocNumber`), datasource perezoso y repository.
+- **Proceso:** `core/purchase_entry_register/` con manager, `_shared.py` y `process_purchase_entry_approval.py`. Crear deja la compra en `pending` sin tocar stock/gastos; aprobar confirma `useKardex`/`registerAsExpense` dentro de una transacción y usa actualización condicional `status == "pending"` (`modified_count == 1`) para impedir doble aprobación. Retry de `OperationFailure` 112 y traducción de 11000 a duplicado.
+- **Inventario:** Kárdex usa `InventoryBatchTransformer`/`InventoryEngine` con `subtype="purchase"`; modo Directo usa `bulk_add_product_accounts_direct` (sobrescribe `averageCost`/`lastCost`, no genera `ProductTransaction`; limitación documentada).
+- **Gasto/CxP:** se crea dentro de la misma transacción con `docNumber=""` para que `ExpensesRepository` genere el número; contado crea pago y estado `paid`; crédito usa `status="open"` y vencimiento por `supplier.creditDays`.
+- **API:** `POST/GET/GET id/PATCH/DELETE/POST approve/POST cancel` en `/purchase-entries`, con `auth_middleware`, `branchId` desde `kardexCtx`, `createdBy`/`approvedBy`/`cancelledBy` desde JWT y rechazo de lecturas de otra sucursal.
+- **Historial:** `EntryHistoryInDb.source` (`entry`/`purchase`) y `GET /entry-histories/by-product/{product_id}` combina `EntryDocs` con compras `approved` (`isDeleted=False`), mapeando `cost` como `effectivePriceUnitCost`.
+- **Coexistencia con `EntryDocs`:** el manager rechaza un `supplierDocNumber` ya registrado en `EntryDocs` para evitar doble entrada; cancelar/eliminar una compra `pending` libera el número por el índice parcial.
+- **Tests:** nuevo `test/test_purchase_entries.py` con vectores de precio, feature policy, settings parciales, contador, ciclo de vida, duplicados, aislamiento por sucursal, gasto contado/crédito, perfiles de venta, concurrencia, modo Directo y mapper de historial.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: limpio.
+- `ty check`: limpio.
+- `python -c "import main"`: OK.
+- `pytest test/test_purchase_entries.py test/test_app_settings_policy.py test/test_policies_public_api.py`: **70 passed**.
+
+### Notas
+- **Sincronización `main` → `lite` pendiente** para esta entrega del backend de compras.
+- Sin merge ni push; cambios locales en la rama `feat/purchase-entries` del worktree.
+- `onion crud-mongo` generó el scaffold; se movió la capa de dominio a `packages/kardex-business` y se eliminaron los residuos `app/repos`, `app/services/mongo_collections`, `mongo_service.py` y `base_mongo_collection.py`.
+
+## Fecha: 2026-12-01 (Ventas con tarjeta y crédito informativas en Arqueo de Usuarios)
+### Objetivo
+Incluir los totales y conteos informativos de ventas con tarjeta (`card`) y ventas a crédito (`credit`) en el endpoint composite de arqueo de usuarios (`GET /api/v1/composite/users-cash-arqueo`), sin afectar los montos de efectivo.
+
+### Resumen Técnico
+- **`InvoicesCollection` / `InvoicesDataSource` / `InvoicesRepository`:** agregado `get_payment_totals_by_users_and_date` para agrupar por `(createdBy.id, paymentType)` (`cash`, `card`, `credit`) en una sola consulta usando el índice existente `(branchId, createdAt)`.
+- **`composite_models.py` / `composite_controller.py`:** agregados `cardInvoicesTotal`, `cardInvoicesCount`, `creditInvoicesTotal` y `creditInvoicesCount` a `UserCashArqueoSummaryResponse` y mapeados en `CompositeController.get_users_cash_arqueo`.
+- **`wiki/modules/composite.md`:** documentados los nuevos campos en la respuesta.
+- **Tests:** actualizado `test/test_composite_users_cash_arqueo.py` (`4 passed`).
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_composite_users_cash_arqueo.py`: `4 passed`.
+
+## Fecha: 2026-11-30 (Cuentas en 0 para otras sucursales al importar en LITE)
+### Objetivo
+Al importar inventario inicial (`init-inventory`) o inventario (`inventory`) en modo LITE (`KardexConfig().createFullProductProfile == True`), crear las cuentas (`ProductAccounts`) y perfiles de venta (`ProductSaleProfiles`) en `0` para todas las demás sucursales, manteniendo las existencias, costos, precios, estadísticas, kárdex y documento de ajuste únicamente en la sucursal de importación.
+
+### Resumen Técnico
+- **`process_init_import.py`:** unificados `process_init_import` y `process_inventory_import` mediante el helper `_process_product_import`. Cuando `KardexConfig().createFullProductProfile` es `True`, consulta `BranchesRepository.get_all_branches()` y genera `ProductAccountInDb` (stock/costos en `0`) y `ProductSaleProfileInDb` (precios en `0`, `discounts=[]`) para cada sucursal distinta de `branch_id`.
+- **Tests:** nuevo `test/test_imports_lite_accounts.py` (`3 passed`) cubriendo `process_init_import` y `process_inventory_import` en modo LITE y estándar.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_imports_lite_accounts.py test/test_imports_preview.py test/test_imports_unit_scale.py test/test_imports_accounts_payable.py`: `15 passed`.
+
+## Fecha: 2026-11-29 (Vencimiento/Lote en Facturas e Identificador Único en Ventas)
+### Objetivo
+Permitir configurar en `AppSettings` si se capturan Fecha de Vencimiento/Lote en facturas e Identificador Único (UID) en ventas con alcance `none`, `all` o `some` (por producto), además de personalizar la etiqueta del identificador único. Vencimiento/Lote son informativos; el UID exige una unidad base y es único por documento.
+
+### Resumen Técnico
+- **AppSettings (`app_setting_model.py`):** `ProductFeatureScope = Literal["none", "all", "some"]` para `invoiceExpirationAndBatchMode` y `saleUniqueIdMode` (default `"none"`), más `saleUniqueIdLabel` (default `"UID"`, 1..32 chars) en `BaseAppSetting` y `UpdateAppSetting`.
+- **Product (`product_model.py`):** `trackExpirationAndBatchInInvoice: bool = False` y `trackUniqueIdInSale: bool = False` en `BaseProduct` y `UpdateProduct`.
+- **SaleItem (`sale_item.py`):** `expirationDate: str = ""` (máx. 12), `batchCode: str = ""` (máx. 64), `uniqueId: str = ""` (máx. 64). Las reglas estrictas viven en `validate_sale_item_tracking`, invocado por `CreateInvoice`, `CreateOrder`, `UpdateOrder`, `CreateCreditNote` y `CreateDevolution`; los modelos `*InDb` quedan tolerantes para documentos históricos.
+- **HoldSale:** `HoldSaleItem` guarda los tres campos y `validate_hold_sale_item_tracking` valida unidad base, formato y duplicados en `CreateHoldSale`/`UpdateHoldSale`.
+- **Sin índice:** se eliminó `IndexModel([("saleItems.uniqueId", 1)])`; la unicidad es por documento y no requiere índice. Vencimiento/Lote tampoco se indexan.
+- **Tests:** `test/test_invoice_item_tracking.py` (`8 passed`), incluidos `0+1`, `2-1`, factor 6, formato/longitudes y lectura de datos legacy.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest`: `522 passed`, con 1 fallo preexistente ajeno en `test_policies_public_api.py` (`CashMovementPolicy`).
+
+## Fecha: 2026-11-29 (Bandera de auto-agregado por código en Terminal de Venta)
+### Objetivo
+Persistir la bandera global `autoAddProductByCodeInTerminal` que el frontend usa para decidir si la Terminal de Venta agrega el producto al carrito cuando el texto escrito o escaneado coincide exactamente con su código, conservando el comportamiento actual por defecto (`True`) para los clientes existentes y los documentos legacy.
+
+### Resumen Técnico
+- **Setting:** `autoAddProductByCodeInTerminal` (bool, `True` por defecto) en `BaseAppSetting` y `UpdateAppSetting` (`bool | None = None`); los documentos legacy sin el campo se normalizan a `True`. No requiere migración.
+- **Alcance:** el backend solo persiste la bandera; la decisión de auto-agregado vive en `AppSettingsPolicy` del frontend y solo aplica a la Terminal de Venta. El flujo "Enter con un único resultado" no depende de esta bandera.
+- **Tests:** nuevo `test/test_app_settings_terminal_auto_add.py` con default, documento legacy, PATCH parcial y serialización.
+- **Wiki:** fila agregada en la tabla de campos de `wiki/modules/app_settings.md` junto a `useQuickProductSearch`.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest test/test_app_settings_terminal_auto_add.py`: `4 passed`.
+
+## Fecha: 2026-11-27 (Bandera de dinero recibido en abonos)
+### Objetivo
+Permitir que la app capture por separado el monto a abonar y el dinero recibido en el abono rápido, manteniendo el comportamiento histórico por defecto para los clientes existentes.
+
+### Resumen Técnico
+- **Setting:** `useAbonoReceivedAmount` (bool, `False` por defecto) en `BaseAppSetting` y `UpdateAppSetting`; los documentos legacy sin el campo se normalizan a `False`. No requiere migración.
+- **Validación:** sin cambios en `ReceiptPaymentPolicy`; el backend sigue validando que el dinero recibido cubra el total del recibo y que el cambio coincida.
+- **Tests:** nuevo `test/test_app_settings_abono_received.py` con default, documento legacy, PATCH parcial y serialización.
+
+### Verificación
+- `ruff check`: limpio.
+- `ty check`: limpio.
+- `pytest -q`: `465 passed` (warning preexistente de `pytest-asyncio`).
+
+## Fecha: 2026-11-27 (Lote 5 — Reorganización de policies en subcarpetas)
+### Objetivo
+Centralizar todas las policies del dominio bajo `core/policies/<dominio>/`, con subcarpetas por dominio y un barrel público que reexporte policies y decisiones, sin cambiar comportamiento ni lógica.
+
+### Resumen Técnico
+- **Movimientos:** `AppSettingsPolicy` a `core/policies/app_settings/`; `CreditNotePolicy` a `core/policies/credit_notes/`; `DevolutionPolicy` a `core/policies/devolutions/`; `InvoiceCancellationPolicy` e `InvoiceRoundingPolicy` a `core/policies/invoices/`; `ReceiptApplicationPolicy`, `ReceiptCancellationPolicy` y `ReceiptPaymentPolicy` a `core/policies/receipts/`; `PolicyDecision` y `CancellationDecision` a `core/policies/decisions/`. Todos con `git mv`.
+- **Barrel:** `core/policies/__init__.py` importa `decisions` primero y reexporta las 12 clases públicas; cada subcarpeta tiene su propio `__init__.py`.
+- **Imports:** las policies importan decisiones y settings desde su módulo específico para evitar ciclos; los orquestadores (`credit_note_register`, `devolution_register`, `validate_*_cancellable`, `process_invoice`, `process_receipt`, `validate_receipt_payment` y las acciones de notas de crédito) y los tests usan el barrel.
+- **Tests:** imports actualizados en las siete suites de policies y nuevo `test/test_policies_public_api.py` que valida `__all__` y la exposición de las 12 clases.
+- **Wiki:** `conventions.md` §4.1, `modules/app_settings.md` §7, `modules/credit_notes.md`, `modules/devolutions.md` y `modules/receipts.md` actualizados con la nueva ubicación.
+- **Convención transversal:** se fijó en el `AGENTS.md` del workspace, la wiki del frontend, estas wikis y el OKF que las policies viven en `core/policies/<dominio>/` en ambos stacks.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/`: 3 errores E402 preexistentes en `test/test_user_roles.py` (archivo no modificado); el resto limpio.
+- `ty check`: limpio.
+- `pytest -q`: `461 passed` (incluye el nuevo smoke test; warning preexistente de `pytest-asyncio` sobre `asyncio_default_fixture_loop_scope`).
+- Búsqueda de imports viejos en `packages`, `app` y `test`: sin resultados.
+
+## Fecha: 2026-11-27 (Lote 4 — Policy Object en aplicación de recibos)
+### Objetivo
+Extraer a una policy pura las reglas de aplicación de fondos de `process_receipt` (cuadratura, duplicados, notas de crédito, devoluciones y facturas), preservando exactamente el comportamiento, el orden de validación, los cortes tempranos y los mensajes de error existentes.
+
+### Resumen Técnico
+- **`ReceiptApplicationPolicy`:** nueva policy sin argumentos de constructor en `core/receipt_register/receipt_application_policy.py` con `funds_decision`, `credit_note_duplicate_decision`, `applied_credit_note_decision`, `devolution_duplicate_decision`, `applied_devolution_decision` y `applied_invoice_decision`. Es pura: sin FastAPI, Mongo, `AppSettingsTool`, `session` ni IO; los modelos se importan solo bajo `TYPE_CHECKING`.
+- **`process_receipt.py`:** sustituye únicamente la lógica de decisión por llamadas a la policy y un helper `_ensure_allowed` que traduce el rechazo a `InvalidOperation`. Se mantienen el orden (fondos → notas de crédito → devoluciones → facturas), las consultas async, las escrituras, los estados y los movimientos financieros. Para facturas se conserva `pending_balance = total - amountPaid` (no `totalRemaining`).
+- **Wiki:** nueva ficha `wiki/modules/receipts.md`, enlace desde la fila `receipts` de `wiki/modules/INDEX.md` y `ReceiptApplicationPolicy` agregada a los ejemplos de `wiki/conventions.md` §4.1.
+- **Tests:** nuevo `test_receipt_application_policy.py` con tablas de decisión completas y nuevo `test_receipt_application_integration.py` con cortes tempranos, precedencia entre bloques y camino feliz mixto (pago + devolución + nota de crédito). Los documentos vacíos (`{}`) se tratan como no encontrados, igual que el `if not cn_data`/`if not dev_data` original.
+
+### Revisión
+- Revisor independiente: **APROBADO CON MENORES**. Se agregó el test de camino feliz con verificación de orden de escrituras y movimientos, el caso de factura inexistente, casos de precedencia entre reglas y bloques, bordes de claves ausentes, set de duplicados intacto y `amountApplied=0` con saldo pendiente positivo; también se precisó la wiki sobre `ReceiptPaymentPolicy`.
+
+### Verificación
+- `ruff check` sobre `receipt_register` y los tests nuevos: limpio.
+- `ty check`: limpio.
+- `pytest -q`: `460 passed` (único warning preexistente de `pytest-asyncio` sobre `asyncio_default_fixture_loop_scope`).
+
+## Fecha: 2026-11-27 (Lote 3 — Policy Object en notas de crédito y devoluciones)
+### Objetivo
+Extraer a policies puras las reglas de cabecera, estados y transiciones de notas de crédito y devoluciones, además del redondeo de importes de factura, preservando exactamente el comportamiento y el orden de validación existentes.
+
+### Resumen Técnico
+- **`PolicyDecision`:** nueva decisión genérica `allowed`/`reason` en `core/policies/policy_decision.py`; un rechazo sin motivo lanza `ValueError`. Exportada desde `core/policies/__init__.py`.
+- **`CreditNotePolicy`:** métodos `amount_request_decision`, `devolution_request_decision`, `devolution_invoice_decision`, `devolution_items_decision`, `approval_decision`, `rejection_decision`, `reversal_decision` y `recalculated_total_decision`. Integrada en `credit_note_register.py`, `approve_credit_note.py`, `reject_credit_note.py`, `reverse_credit_note.py` y `process_credit_note.py`; los rechazos se traducen a `InvalidOperation` (o `ValueError` en la reversión, como antes).
+- **`DevolutionPolicy`:** métodos `items_decision`, `invoice_decision`, `confirmation_client_decision` y `status_decision`. Integrada en `devolution_register.py` con el mismo orden de validaciones y cortes tempranos.
+- **`InvoiceRoundingPolicy`:** encapsula `_round_up_whole_unit` y `_round_down_whole_unit`; `normalize_invoice_discounts` la usa para subtotales, descuentos de línea y descuento global. Se conservaron los parámetros `round_up` y los algoritmos de prorrateo/cantidades sin cambios.
+- **Wiki:** sección de políticas en `wiki/modules/credit_notes.md`, nueva ficha `wiki/modules/devolutions.md`, enlace desde `wiki/modules/INDEX.md` y ejemplos actualizados en `wiki/conventions.md` §4.1.
+- **Tests:** nuevos `test_policy_decision.py`, `test_credit_note_decision_policy.py`, `test_devolution_decision_policy.py` y `test_invoice_rounding_policy.py` con tablas de decisión y modelos reales.
+
+### Revisión
+- Revisor independiente: **APROBADO CON MENORES**. Se agregaron casos de precedencia entre reglas, se usó la constante real `SALE_CLIENT_ID` en los tests, se eliminó la propiedad muerta `enabled` de `InvoiceRoundingPolicy` y se precisaron las fichas de notas de crédito y devoluciones.
+
+### Verificación
+- `ruff check` sobre las policies, registros de notas de crédito/devoluciones/invoice_register y tests nuevos: limpio.
+- `ty check`: limpio.
+- `pytest -q`: `402 passed` (único warning preexistente de `pytest-asyncio` sobre `asyncio_default_fixture_loop_scope`).
+
+## Fecha: 2026-11-27 (Ventas de un Producto)
+### Objetivo
+Extender la consulta de facturas por producto para alimentar la pantalla **“Ventas de un Producto”** con filtros de fecha, cliente y usuario, resumen de totales y exclusión de facturas anuladas.
+
+### Resumen Técnico
+- **Colección `Invoices`:** `fetch_all_invoices_by_product` agrega `status: {"$ne": "cancelled"}` cuando no se envía estado; nueva `fetch_product_sales_summary` con `$unwind`, `$match` de `saleItems.product.id` y `$group` (`invoiceCount` vía `$addToSet`, `totalQuantity`, `totalBonQuantity`, `total`).
+- **Modelo `ProductSalesSummary`:** nuevo modelo Pydantic camelCase exportado desde `repos/v1/invoices/__init__.py`.
+- **Endpoint:** `GET /api/v1/invoices/byProduct/{product_id}/totals` en datasource, repositorio, controller y router, reutilizando `InvoiceFilterParams`.
+- **Test:** `test/test_invoices_by_product.py` valida filtros, exclusión de anuladas, pipeline de agregación, respuesta en ceros y paginación por cursor.
+- **Correcciones de auditoría:** `InvoiceFilterParams` incorpora `cursorDate`/`cursorId`; `fetch_all_invoices_by_product` ordena por `(createdAt, id)` descendente y aplica `$or` para cursor; índice compuesto `branchId + createdAt + id`; pruebas de cursor.
+- **Verificación:** `ruff check`, `ty check` y suite completa (`192 passed`).
+- **Sin sincronización a `lite`:** cambio pendiente de sincronización explícita por decisión del usuario.
+
+## Fecha: 2026-11-27 (Tipado de tests)
+### Objetivo
+Eliminar los 35 diagnósticos de `ty check` en `test/` sin excluir los tests del chequeo de tipos.
+
+### Resumen Técnico
+- **Nuevo helper `test/mock_helpers.py`:** `fake(Tipo, **atributos)` envuelve `SimpleNamespace` con `typing.cast` para crear dobles de prueba tipados.
+- **Tests refactorizados:** `test_app_settings_invoice_display.py`, `test_credit_note_vs_devolution.py` y `test_devolution_credit_audit_fixes.py` usan `fake(...)` en los 31 mocks que no eran asignables a sus tipos nominales.
+- **Narrowing:** `test_credit_note_policy.py` valida `approvedBy` y `test_devolution_credit_audit_fixes.py` valida `await_args` antes de accederlos.
+- **Test desactualizado corregido:** `test_user_roles.py` ahora compara el conjunto completo de 13 submódulos comerciales (incluye `approveInvoiceCancellation` y `approveReceiptCancellation`) en vez de un conteo fijo de 11.
+- **Verificación:** `ty check` y `ruff check` limpios en el código de aplicación; 48 pruebas de los archivos afectados y suite completa (`172 passed`) en verde.
+
+## Fecha: 2026-11-27
+### Objetivo
+Documentar las reglas de negocio de conversión de órdenes/cotizaciones a factura con turnos (`useShifts`, `chargeConvertedOrdersToShift`, `requireShiftForConvertedOrders`).
+
+### Resumen Técnico
+- **Wiki:** nueva sección **"Reglas de negocio: conversión de órdenes/cotizaciones a factura con turnos"** en `wiki/modules/app_settings.md` y resumen en `wiki/modules/INDEX.md`.
+- **Reglas documentadas:** `useShifts` solo no carga al turno; `chargeConvertedOrdersToShift` habilita la carga; `requireShiftForConvertedOrders` exige turno abierto y bloquea la conversión con HTTP 400 si falta.
+- **Sin cambios de código:** solo documentación.
+
+## Fecha: 2026-11-26
+### Objetivo
+Implementar **Solicitudes de Anulación de Factura** (`invoice_cancellation_requests`), integración con **Turnos** (sección *"Facturas Anuladas"*) y permiso granular `approveInvoiceCancellation`.
+
+### Resumen Técnico
+- **Nuevo módulo `invoice_cancellation_requests`:** colección `InvoiceCancellationRequests` (índice único parcial `ux_pending_cancellation_per_invoice`), modelos, `FilterParams`, datasource, repositorio, core atómico (`validate_invoice_cancellable`, `create_cancellation_request`, `approve_cancellation_request`, `reject_cancellation_request`, `cancel_cancellation_request`) y router `/api/v1/invoice-cancellation-requests`.
+- **Reglas de negocio:** facturas de contado reingresan stock (`quantity + bonQuantity`) + Kárdex (`invoice_cancellation`); facturas a crédito sin abonos (`status == "open"`, `amountPaid == 0`) reingresan stock y revierten saldo en `ClientFinanceEngine`; bloquea facturas con abonos, devoluciones/NC activas o turno cerrado.
+- **Roles:** agregado `CommercialSubModules.APPROVE_INVOICE_CANCELLATION = "approveInvoiceCancellation"` en `role_manager.py` (por defecto en `Supervisor` y `Admin` vía `all`; control aplicado en frontend).
+- **Turnos y consultas:** agregados 8 campos `cancelledInvoice*` en `ShiftTotals`/`BaseShift`/`ShiftArqueoTotals` sin doble resta en `expectedCash`; corregido `fetch_pending_to_paid_invoices` y excluidas facturas `cancelled` por defecto en totales y ventas por producto.
+- **Verificación:** `ruff check`, `ty check` y `pytest test/test_invoice_cancellation_requests.py test/test_shifts.py` (`22 passed`).
+
+## Fecha: 2026-11-26 (Parte 2)
+### Objetivo
+Agregar banderas `useInvoiceCancellations` y `useReceiptCancellations` (`false` por defecto) en `AppSettings` e implementar **Solicitudes de Anulación de Recibos** (`receipt_cancellation_requests`).
+
+### Resumen Técnico
+- **`AppSettings` y Roles:** agregados `useInvoiceCancellations: bool = False`, `useReceiptCancellations: bool = False` en `app_setting_model.py`; y `CommercialSubModules.APPROVE_RECEIPT_CANCELLATION = "approveReceiptCancellation"` en `role_manager.py` (asignado por defecto a `Supervisor` y `Admin` vía `all`).
+- **Nuevo módulo `receipt_cancellation_requests`:** colección `ReceiptCancellationRequests` (índice único parcial `ux_pending_cancellation_per_receipt`), modelos, `FilterParams`, datasource, repository, core atómico (`validate_receipt_cancellable`, `create_receipt_cancellation_request`, `approve_receipt_cancellation_request`, `reject_receipt_cancellation_request`, `cancel_receipt_cancellation_request`) y router `/api/v1/receipt-cancellation-requests`.
+- **Reglas de negocio de recibos:** permite anular recibos aunque hayan dejado la factura en estado `paid` (restando `amountApplied` en la factura), revierte devoluciones/NC aplicadas y restaura la deuda del cliente siempre que el turno siga `open`.
+- **Turnos:** agregados `cancelledReceiptTotal` y `cancelledReceiptCount` en `ShiftTotals`/`BaseShift`/`ShiftArqueoTotals`.
+- **Verificación:** `ruff check`, `ty check` y `pytest test/test_receipt_cancellation_requests.py test/test_invoice_cancellation_requests.py test/test_shifts.py` (`29 passed`).
+
 ## Fecha: 2026-02-02
 ### Objetivo
 Optimización de `app\core\transfer_manager\transfer_manager.py` y `app\core\transfer_manager\process_out_transfer.py`.
@@ -863,3 +1366,324 @@ Auditoría y corrección de los 5 hallazgos críticos y altos de multi-tenant en
 - `ruff check packages/kardex-business/src/kardex/ app/ test/test_multi_tenant_audit_fixes.py`: `All checks passed!`
 - `ty check`: `All checks passed!`
 - `pytest` sobre la suite multi-tenant (9 archivos): `75 passed`.
+
+## Fecha: 2026-11-14
+### Objetivo
+Implementar en `kardex-server` (rama `main`) el backend de la funcionalidad opcional de **Turnos y Caja**: apertura/cierre/arqueo de turnos por cajero y movimientos manuales de efectivo, con vinculacion aditiva de `shiftId` en facturas, recibos, devoluciones, notas de credito y gastos.
+
+### Resumen de Implementacion
+1. **Scaffolding Onion:** `onion repo-mongo shift shift-cash-movement` en `packages/kardex-business` y `onion router` en `app/`. Se elimino el `kardex/config/onion-config.toml` espurio, se registraron `Shifts` y `ShiftCashMovements` en `app/config/onion-config.toml` y se exportaron las colecciones en `mongo_collections/v1/__init__.py`. `mongo_service.py` y `base_mongo_collection.py` quedaron intactos.
+2. **Modelos y filtros:** `ShiftInDb`, `ShiftPreview` (sin `closedAt`/`closedBy`), `CreateShift`, `CloseShiftRequest`, `UpdateShift`, `ShiftCashMovementInDb`; filtros `ShiftFilterParams` y `ShiftCashMovementFilterParams`. Dinero en `int`, campos `camelCase`, `amount > 0`, `countedCash >= 0`.
+3. **Excepciones:** `ActiveShiftAlreadyExistsError` (409), `ShiftNotFound` (404), `CashMovementNotFound` (404) y `ShiftNotOpen` (400) en `kardex_exceptions.py`, registradas en `app/regis_exception_handlers.py`.
+4. **Indices:** `Shifts` (`id` y `docNumber` unicos, `(openedBy.id, status)` unico parcial `ux_open_shift_per_user`, `(branchId, status, openedAt -1)`) y `ShiftCashMovements` (`id`, `docNumber` unicos, `shiftId`, `(branchId, createdAt -1)`). Se agrego `IndexModel([("shiftId", 1)])` no unico a `Invoices`, `Receipts`, `Devolutions`, `CreditNotes` y `Expenses`. Todo se ejecuta desde `mongo_indexes.create_indexes()` y no depende de `CURRENT_INDEX_VERSION`.
+5. **Atomicidad:** `open_shift` genera `docNumber` antes del insert y traduce `DuplicateKeyError` (11000) a 409. `process_cash_movement` y `delete_cash_movement` usan `start_session()` + `start_transaction()`; `ExpensesRepository.create_expense`/`delete_expense_by_id` aceptan `session` opcional (retrocompatible).
+6. **Consolidado:** agregaciones Mongo por turno (`` + ``) y funcion pura `compute_shift_totals` en `core/shift_register/shift_totals.py`. `expectedCash = initialCash + facturas cash + recibos cash + entradas - devoluciones confirmadas - salidas`. Devoluciones solo `confirmed`; notas de credito `approved`/`confirmed`/`applied` solo informativo; recibos con `isDeleted != True`.
+7. **HTTP:** 7 endpoints en `/shifts` y 4 en `/shift-cash-movements`, ambos routers con `dependencies=[Depends(auth_middleware)]`, controllers delgados y `ListResponse[T]` en listados. `DELETE` de movimientos solo con turno `open` y borrado logico del movimiento y del gasto vinculado.
+8. **Bandera:** `AppSettings.useShifts` (`false` por defecto) en `BaseAppSetting` y `UpdateAppSetting`; con `false` el comportamiento actual no cambia y `shiftId` queda `null`.
+9. **Verificacion:** `ruff check` OK; `ty check` OK sobre `app` y el paquete; `pytest test/test_shifts.py` (8 pruebas) OK. Quedan 9 diagnosticos preexistentes de `ty` en `test/test_credit_note_policy.py` y `test/test_credit_note_vs_devolution.py`, ajenos a esta feature y sin modificar. No hay commit.
+
+## Fecha: 2026-11-15
+### Objetivo
+Agregar el endpoint composite de arqueo de turno (`GET /api/v1/composite/shift-arqueo/{shift_id}`) para que el frontend obtenga turno, consolidado, movimientos y documentos en una sola llamada, sin cambiar el cierre ni la logica contable.
+
+### Resumen de Implementacion
+1. **Funciones puras:** `shift_totals.py` suma `totals_from_shift_document`, `is_document_counted` (con constantes de estados/colecciones) y `resolve_totals_source`.
+2. **Armado:** `core/shift_register/shift_arqueo.py` expone `build_shift_arqueo`; turno `open` recalcula en vivo, turno `closed` devuelve el consolidado persistido (`stored`). Usa `asyncio.gather` para totales + 5 listados y consulta `limit + 1` para calcular `truncated`.
+3. **Modelos:** `ShiftArqueoDocument`, `ShiftArqueoTotals`, `ShiftArqueoMeta` y `ShiftArqueoResponse` en `repos/v1/shifts/models/shift_arqueo_model.py` (exportados desde `repos.v1.shifts`).
+4. **Colecciones:** `fetch_documents_by_shift` con ``, ` createdAt`, `` y proyeccion minima en invoices, receipts, devolutions y credit_notes. Movimientos reutilizan el repositorio existente.
+5. **HTTP:** endpoint aditivo en `composite_router` con `includeDocuments` y `documentsLimit` (1..1000); controller delega en `build_shift_arqueo`.
+6. **Docs y tests:** ficha en `wiki/modules/composite.md` y 4 pruebas puras nuevas en `test/test_shifts.py` (roundtrip de totales, defaults, reglas counted y live/stored). `ruff`, `ty` y `pytest` (57 pruebas) OK. No hay commit.
+
+## Fecha: 2026-11-17
+### Objetivo
+Cerrar hallazgos de integridad de la feature de productos no inventariables y servicios (`productType`).
+
+### Resumen de Implementacion
+1. **Anulacion de notas de credito:** `reverse_credit_note` resuelve el tipo de cada item y solo resta stock a `item`; servicios y no inventariables ya no quedan con existencias negativas al anular una NC de devolucion.
+2. **Transiciones de tipo:** `item -> nonInventory/service` se bloquea si existe `currentStock` distinto de 0 o `promiseStock > 0` en cualquier sucursal; se elimino el asentamiento de cierre y el borrado silencioso de existencias. `nonInventory/service -> item` reinicia costos con `reset_product_accounts_stock_and_cost_with_session` y regresa el producto al catalogo global sin aprovisionar cuentas en otras sucursales.
+3. **Sucursal inmutable:** `UpdateProduct.branchId` solo se honra en la conversion `item -> nonInventory/service`; en cualquier otra actualizacion se descarta y el producto conserva la sucursal donde fue creado. La sucursal de un servicio o no inventariable no puede moverse (el middleware `multi_tenant_middleware` no esta cableado, por eso la conversion sigue recibiendo la sucursal en el body).
+4. **Guard de inventario:** `ensure_inventory_products` rechaza IDs inexistentes (`PRODUCT_NOT_FOUND`) e ignora productos con `isDeleted`; `fetch_product_types_map` tambien ignora borrados. Se agrego el guard a `process_incoming_transfer` y `legacy_incoming_tranfer`.
+5. **Validaciones:** `UpdateProductAccount`, `AddToProductAccount` y `SubstractToProductAccount` usan `Field(ge=0)`; `process_create_product_with_data` valida la sucursal con `resolve_required_branch_id` antes de crear cuentas o perfiles.
+6. **Tests:** `test/test_product_types.py` cubre transiciones, inmutabilidad de sucursal, anulacion de NC, guard de productos inexistentes/borrados, rangos negativos y traslado entrante con servicios (20 pruebas). Suite completa: 83 passed.
+7. **Verificacion:** `ruff check` OK; `ty check` solo reporta los 9 diagnosticos preexistentes de `test/test_credit_note_policy.py` y `test/test_credit_note_vs_devolution.py`. Sin commit.
+
+---
+
+## Fecha: 2026-11-24
+### Objetivo
+Soporte de `priceUnitFactor` y migración de escalas continuas (`Libra`, `Litro`, `Metro`) de cuartos (`1/4`) a centésimas (`0.01`, `priceUnitFactor = 100`) con 100% retrocompatibilidad, más correcciones derivadas de la revisión de código.
+
+### Cambios Implementados
+1. **Modelos Pydantic:** Agregado `priceUnitFactor: int = Field(default=1, ge=1)` en `BaseUnitScale`/`UpdateUnitScale`, `BaseProduct`/`UpdateProduct`, `InventoryProduct`, `SaleItem`, `EntryItem`, `ExitItem`, `TransferItem` y `CreateAdjustmentRequestItem`.
+2. **Semillas (`create_default_unit_scales.py`):** Reemplazadas las escalas continuas de `1/4` por `0.01 Libra`, `0.01 Litro` y `0.01 Metro` (`conversionFactor = 100`, `priceUnitFactor = 100`) con limpieza automática de los pares `1/4` en `OLD_DEFAULT_SCALES`.
+3. **Cálculos y consultas:**
+   - `calculate_line_amount` con aritmética entera half-up (alineada con Dart `.round()`).
+   - `fetch_product_types_and_price_factors_map` en una sola consulta a `Products` para facturas y pedidos.
+   - `ensure_inventory_products` retorna `{productId: priceUnitFactor}` para fijar el factor server-side en entradas, salidas, ajustes y traslados sin queries extra.
+   - Corregido fallback de `hold_sales_repository.py`, `orders_controller.py`, `adjustment_requests_repository.py`, `bi/repository.py` y `product_accounts_collection.py` (`get_total_current_stock` con `$floor(... + 0.5)`).
+4. **Guard de inmutabilidad (`product_type_lifecycle.py`):** Bloquea el cambio de `priceUnitFactor` si hay stock, promesa o transacciones, excepto durante la transición `item -> service/nonInventory` (que ya valida stock 0).
+5. **Tests:** `test/test_price_unit_factor.py` + verificación con `ruff check`, `ty check` y `pytest`.
+
+---
+
+## Fecha: 2026-11-27
+### Objetivo
+Eliminar la restricción que obligaba a usar Notas de Crédito para devoluciones de facturas a crédito, permitiendo devoluciones directas en facturas a crédito sin abonos (`amountPaid == 0` y `status == "open"`) y manteniendo el comportamiento habitual en contado, sin afectar el efectivo de turnos/reportes y validando el tope acumulado entre Devoluciones y Notas de Crédito.
+
+### Resumen de Implementación
+1. **Modelo (`devolution_model.py`):** Agregado `originalInvoicePaymentType: str | None = None` en `BaseDevolution` y `UpdateDevolution`.
+2. **Validación en creación y confirmación (`devolution_register.py`, `devolutions_controller.py`, `process_devolution.py`):**
+   - `DevolutionRegister.create_devolution` valida la factura y fija `originalInvoicePaymentType = invoice.paymentType`.
+   - En facturas `credit`, se permiten devoluciones siempre que `amountPaid == 0` y `status == "open"`; se rechazan con `InvalidOperation` si tienen abonos o están pagadas (`partiallyPaid` / `paid`). Facturas de contado continúan permitiéndose sin restricciones de pago.
+3. **Cruce acumulado (`process_credit_note.py` y `devolution_register.py`):** Agregado `sum_previously_returned_from_devolutions` (con soporte `invoiceItemIndex` y fallback determinista legacy) sumado en `_recalculate_devolution_items` y en `_validate_returned_quantities`.
+4. **Turnos, Reporte Diario y Cobranza Compuesta (`devolutions_collection.py`, `shift_totals.py`, `shift_arqueo.py`, `composite_controller.py`):**
+   - `get_totals_by_status_by_shift` y `fetch_confirmed_devolutions_total` filtran `originalInvoicePaymentType != "credit"`.
+   - `is_document_counted` y `_to_arqueo_document` exponen `paymentMethod = originalInvoicePaymentType` y marcan `counted = False` en devoluciones de crédito.
+   - `CompositeController.get_client_pending_invoices` filtra devoluciones vinculadas a las facturas pendientes.
+5. **Verificación:** `ruff check`, `ty check` y `pytest test/test_credit_note_vs_devolution.py test/test_credit_note_policy.py test/test_shifts.py` (`45 passed`) e `import main` OK.
+6. **Correcciones de Auditoría (`C1`, `C4`, `A1–A4`):**
+   - **A1 (`process_devolution.py`):** Reingreso de `abs(item.quantity + item.bonQuantity)` al confirmar devoluciones (clientes y anónimas).
+   - **C1 / A3 (`process_receipt.py`, `devolutions_collection.py`, `credit_notes_collection.py`):** Validación transaccional estricta de `appliedDevolutions` (existencia, sin duplicados, `status == "confirmed"`, `clientId`, `originalInvoicePaymentType in ("credit", None)`, `0 < amountApplied <= total`) y rechazo de facturas con devoluciones `open`.
+   - **A4 (`reverse_receipt.py`):** Corregido `status="available"` → `status="confirmed"` al revertir recibos.
+   - **C1 / C4 (`composite_controller.py`):** `get_client_pending_invoices` consulta devoluciones sin restringir por `branchId` activo y suma solo `confirmed` en `summary.totalDevolutions`.
+   - **A2 (`report_manager.py`, `daily_report_maker.py`, `reports_controller.py`):** `totalReceiptCash` usa `totalReceipts` (efectivo real) en lugar de `totalAppliedInvoices`.
+   - **Verificación ampliada:** `ruff check`, `ty check` y `pytest` (`69 passed` incluyendo `test_devolution_credit_audit_fixes.py`).
+
+---
+
+## Fecha: 2026-11-27
+### Objetivo
+Agregar la opción global `allowCancellationsOutsideShift` para permitir crear y aprobar solicitudes de anulación de facturas y recibos pertenecientes a turnos ya cerrados, sin relajar las demás validaciones de anulación.
+
+### Resumen de Implementación
+1. **AppSettings (`app_setting_model.py`):** `allowCancellationsOutsideShift: bool = False` en `BaseAppSetting` y `bool | None = None` en `UpdateAppSetting`.
+2. **Validadores (`validate_invoice_cancellable.py`, `validate_receipt_cancellable.py`):** al detectar un turno cerrado se consulta `AppSettingsTool`; si la bandera está activa no se lanza `InvalidOperation`. El resto de reglas (estado, abonos, devoluciones, notas de crédito y facturas aplicadas) permanece intacto.
+3. **Alcance:** aplica a la creación y a la aprobación de solicitudes. Los arqueos de turnos cerrados conservan sus totales almacenados.
+4. **Tests:** nuevos casos con turno cerrado y bandera activa; los rechazos existentes se mockean con la bandera en `False`.
+5. **Documentación:** `wiki/modules/app_settings.md` actualizado con el campo y la regla de negocio.
+6. **Verificación:** `ruff check` OK; `pytest` de anulaciones 17/17. La suite completa queda en 156 passed y 1 fallo preexistente en `test_user_roles.py` (el catálogo comercial espera 11 submodules y hoy hay 13). `ty check` solo reporta diagnósticos preexistentes en archivos de test.
+
+---
+
+## Fecha: 2026-11-27 — Correcciones de auditoría
+### Objetivo
+Aplicar las correcciones aprobadas tras la revisión de la opción `allowCancellationsOutsideShift`.
+
+### Resumen de Implementación
+1. **C1 (aprobado):** nuevo `require_settings_access` en `app_middleware` (autenticación + módulo `settings`/rol Admin). Se aplica a `POST`, listado, consulta por id, `PATCH` y `DELETE` de `/app-settings`; `GET /app-settings/current` queda público para el arranque de la app. El frontend protege `/settings` con sesión + `Modules.settings`.
+2. **M4 (aprobado):** tests de creación y aprobación con turno cerrado/bandera activa para facturas y recibos, más casos negativos con devoluciones activas y facturas anuladas.
+3. **B1 (aprobado):** se restauró la aserción de `useReceiptCancellations` junto a la nueva bandera; el widget test del switch quedó en el frontend.
+4. **B3 (aprobado):** documentación y subtítulo del switch advierten sobre reportes vivos y reembolso de efectivo.
+5. **M2:** se resolvió en el frontend con PATCH parcial de solo campos modificados.
+6. **Verificación:** `ruff check` OK; `pytest` de anulaciones y accesos de settings 27/27; `flutter analyze` sin issues y widget test del switch aprobado.
+7. **N2 (aprobado):** `wiki/modules/INDEX.md` actualizado con el guard `JWT + settings` y la excepción pública de `GET /app-settings/current`.
+8. **Deuda pendiente por decisión del usuario:** N1 (redirect web en `AuthInitial/AuthLoading`), N3 (cobertura del widget test), N4 (creación de recibo con turno cerrado), N5 (tests de integración de rutas) y N6 (semántica Admin/root backend vs frontend).
+
+---
+
+## Fecha: 2026-11-27 — Redondeo hacia arriba en facturas
+### Objetivo
+Agregar la opción global `roundUpInvoiceTotals` (`False` por defecto) para redondear hacia arriba los subtotales de línea y ajustar los descuentos hacia abajo, dejando el total de la factura en unidades enteras.
+
+### Resumen de Implementación
+1. **AppSettings (`app_setting_model.py`):** `roundUpInvoiceTotals: bool = False` en `BaseAppSetting` y `bool | None = None` en `UpdateAppSetting`.
+2. **Normalización (`process_invoice.py`):** `normalize_invoice_discounts(..., round_up=False)` redondea el subtotal de cada línea hacia arriba y los descuentos de línea/global hacia abajo; el total queda entero y se mantiene `subtotal - descuentos = total`. No se agrega un campo de redondeo.
+3. **Registro de facturas (`invoice_register.py`):** `InvoiceRegister` lee `AppSettingsTool` y pasa `round_up` a `process_invoice`/`process_anon_invoice`. Aplica a facturas directas, anónimas y conversiones; no a órdenes ni cotizaciones.
+4. **Tests:** `test_invoice_discounts.py` agrega casos de subtotal redondeado, descuentos de línea/global redondeados hacia abajo y default `False`.
+5. **Documentación:** `wiki/modules/app_settings.md` actualizado con el campo y la sección de redondeo.
+6. **Correcciones de auditoría aprobadas (M2):** `process_anon_invoice` ahora normaliza después de `_prepare_and_execute_invoice_inventory`, garantizando que `priceUnitFactor` ya esté resuelto al calcular subtotales y redondeos.
+7. **Deuda pendiente:** B1/B2/B3 y cobertura adicional documentadas en `../deuda_tecnica_pendiente.md`.
+8. **Verificación:** `ruff check` OK; `pytest` de descuentos y anulaciones aprobado; `ty check` filtrado a archivos modificados sin diagnósticos.
+
+---
+
+## Fecha: 2026-11-27 — Validación de pagos en recibos
+### Objetivo
+Rechazar recibos con pagos incoherentes (método, moneda, monto recibido o cambio) antes de persistirlos, para proteger el arqueo y el comprobante impreso.
+
+### Resumen de Implementación
+1. **Nueva validación (`core/receipt_register/validate_receipt_payment.py`):** rechaza total negativo y montos aplicados negativos; exige referencia bancaria para tarjeta/transferencia; si hay `paymentDetail`, exige efectivo, total mayor que cero, moneda primaria o secundaria habilitada, tasa configurada válida, monto recibido convertido mayor o igual al total y cambio exacto. La conversión usa redondeo mitad hacia arriba para coincidir con Dart.
+2. **Integración (`process_receipt.py`):** la validación se ejecuta antes de abrir la transacción. `AppSettingsTool` solo se consulta cuando hay `paymentDetail`, manteniendo la compatibilidad con recibos legacy y con tests que no inicializan Mongo.
+3. **Compatibilidad:** los recibos en efectivo sin `paymentDetail` siguen permitidos; los pagos con tarjeta/transferencia sin referencia ahora se rechazan; la moneda secundaria requiere `allowSecondaryCurrencyPayment` y una tasa válida.
+4. **Tests:** nuevo `test/test_receipt_payment_validation.py` con 16 casos (efectivo primario/secundario, moneda secundaria deshabilitada, tasa inválida, tarjeta/transferencia, cambio incorrecto, moneda inválida, total cero, montos negativos y recibos legacy).
+5. **Verificación:** `ruff check` y `ty check` filtrados sin issues; `pytest -q` **188 passed**.
+6. **Sin commit.** La sincronización `main` → `lite` queda pendiente para el lote final por decisión del usuario.
+
+---
+
+## Fecha: 2026-11-27 — Lote 1: Policy Object para AppSettings y pagos de recibos
+### Objetivo
+Extraer reglas de configuración y de validación de pagos de recibos a objetos de política puros, sin IO ni dependencias HTTP, preservando exactamente el comportamiento y los mensajes existentes.
+
+### Resumen de Implementación
+1. **Nuevo paquete `core/policies/`:** `AppSettingsPolicy` interpreta `AppSettingInDb | None` sin consultar Mongo ni usar `AppSettingsTool`; expone `converted_order_shift_policy`, `round_up_invoice_totals` y `allows_cancellations_outside_shift`. Con `settings=None` aplica defaults conservadores (`NEVER`, `False`, `False`).
+2. **`ConvertedOrderShiftPolicy(str, Enum)`:** valores `NEVER`, `OPTIONAL`, `REQUIRED`; propiedades `links_to_shift` (OPTIONAL/REQUIRED) y `requires_open_shift` (solo REQUIRED). Centraliza la tabla de verdad de `useShifts` / `chargeConvertedOrdersToShift` / `requireShiftForConvertedOrders`.
+3. **`ReceiptPaymentPolicy` (`core/receipt_register/receipt_payment_policy.py`):** `evaluate(receipt)` devuelve `ReceiptPaymentDecision(allowed, reason)` replicando el orden y los mensajes de `validate_receipt_payment` (total y montos negativos, referencia bancaria, `paymentDetail` solo en efectivo, settings ausente, monedas permitidas, moneda secundaria habilitada y tasa válida, monto recibido con redondeo mitad hacia arriba y cambio exacto). `_round_half_up` queda como helper privado.
+4. **Integraciones:** `OrdersController` usa `converted_order_shift_policy` y conserva el HTTP 400 cuando falta `shiftId`; `InvoiceRegister` usa `round_up_invoice_totals`; `process_receipt` evalúa la policy y solo consulta settings cuando hay `paymentDetail`. `validate_receipt_payment` queda como wrapper delgado que lanza `InvalidOperation`.
+5. **Tests:** `test/test_app_settings_policy.py` cubre las 8 combinaciones de turnos, las propiedades derivadas, redondeo, anulaciones fuera de turno y `settings=None`. `test/test_receipt_payment_policy.py` cubre la API de decisión para los casos permitidos y cada motivo de rechazo, incluido el redondeo mitad hacia arriba.
+6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido a policies, validación de recibos y cancelaciones **80 passed**; suite completa **234 passed**. Sin levantar servicios ni tocar Mongo.
+7. **Correcciones post-revisión:**
+   - `AppSettingInDb` y `CreateReceipt` se importan solo bajo `TYPE_CHECKING` con `from __future__ import annotations`, evitando cargar módulos Mongo al importar las policies.
+   - `allows_cancellations_outside_shift` ahora lo consumen `validate_invoice_cancellable` y `validate_receipt_cancellable`; se eliminó la lectura directa de la bandera.
+   - `ReceiptPaymentDecision.__post_init__` exige `reason` no vacío cuando `allowed=False`; los consumidores usan `cast(str, decision.reason)` y se eliminó el fallback redundante.
+   - Tests extra: referencia bancaria solo-espacios, wrapper con `settings=None` + `paymentDetail`, y decisión denegada con `None`, `""` y `"   "`.
+   - Wiki actualizada: `wiki/modules/app_settings.md` sección 7 y `wiki/conventions.md` sección 4.1; se aclara que la policy lanza `InvalidOperation` y el mapeo HTTP vive en `app/regis_exception_handlers.py`.
+8. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-11-27 — Lote 2: Policy Object para anulación de facturas y recibos
+### Objetivo
+Extraer las reglas de anulación de facturas y recibos a policies puras, reutilizando `CancellationDecision` como contrato común y preservando exactamente el orden de validaciones, las consultas async, los cortes tempranos y los mensajes existentes.
+
+### Resumen de Implementación
+1. **`core/policies/cancellation_decision.py`:** nuevo `CancellationDecision(allowed, reason)`; un rechazo exige `reason` no vacío (`ValueError` en caso contrario). El barrel `core/policies/__init__.py` lo exporta, pero no reexporta las policies de anulación para evitar ciclos.
+2. **`InvoiceCancellationPolicy` (`core/invoice_cancellation_register/invoice_cancellation_policy.py`):** etapas `header_decision` (anulada, borrador, crédito con abonos/pagada), `shift_decision` (turno `open` o ausente permitido; cerrado solo con `allowCancellationsOutsideShift`), `devolutions_decision` y `credit_notes_decision`. Las constantes `ACTIVE_DEVOLUTION_STATUSES` y `ACTIVE_CREDIT_NOTE_STATUSES` se movieron aquí.
+3. **`ReceiptCancellationPolicy` (`core/receipt_cancellation_register/receipt_cancellation_policy.py`):** `header_decision` (recibo eliminado, devoluciones/notas aplicadas), `shift_decision` y `applied_invoice_decision` (factura inexistente o en `cancelled`/`draft`).
+4. **Orquestadores:** `validate_invoice_cancellable` y `validate_receipt_cancellable` conservan las mismas consultas y su orden; solo consultan `AppSettingsTool` cuando el turno existe y no está `open`, y traducen la primera decisión denegada a `InvalidOperation` mediante `_ensure_allowed`. Se mantienen los imports `ShiftsCollection`, `DevolutionsCollection`, `CreditNotesCollection`, `InvoicesCollection` y `AppSettingsTool` en sus módulos para los parches de los tests existentes.
+5. **Tests:** nuevos `test/test_invoice_cancellation_policy.py` y `test/test_receipt_cancellation_policy.py` con tablas de decisión sin base de datos: estados de cabecera, turnos abiertos/cerrados/ausentes, devoluciones y notas en cada estado activo e inerte, facturas aplicadas y la invariante de `CancellationDecision`.
+6. **Documentación:** `wiki/conventions.md` sección 4.1 y `wiki/modules/app_settings.md` secciones 5 y 7 actualizadas con las nuevas policies y el contrato de decisión.
+7. **Revisión:** revisor independiente **APROBADO CON MENORES**. Se agregaron casos de crédito parcial y efectivo con abonos, tests de regresión para turno sin `status`, aserciones de `session`/`client_id=None`, aserción estricta de `reason` en decisiones permitidas y precisión en la wiki sobre las etapas de recibos.
+8. **Verificación:** `ruff check` sin errores en los archivos del lote; `ty check` OK; `pytest` dirigido **76 passed**; suite completa **288 passed**. Sin levantar servicios ni tocar Mongo. Se detectaron 3 errores E402 preexistentes en `test/test_user_roles.py`, ajenos a este lote.
+9. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-11-28 — Precios preferenciales de cliente opcionales
+### Objetivo
+Persistir la bandera global `useClientPreferredPrices` y la decisión por cliente (`usePreferredPrice` + `defaultPriceLevel`) para que el frontend pueda aplicar el nivel de precio (`1..4`) de forma opcional. Sin migración de datos ni lógica de repreciso en el backend.
+
+### Resumen de Implementación
+1. **`BaseAppSetting`:** agrega `useClientPreferredPrices: bool = True`, de modo que los documentos existentes conservan el comportamiento actual.
+2. **`UpdateAppSetting`:** agrega `useClientPreferredPrices: bool | None = None` para PATCH parcial.
+3. **Clientes:** `BaseClient` agrega `usePreferredPrice: bool = True` (legacy sin campo = `true`); `UpdateClient` agrega `usePreferredPrice: bool | None = None` para conservar `false`; `defaultPriceLevel` sigue siendo `int = 1`. “Sin Preferencia” se representa como `usePreferredPrice = False` + nivel `1`.
+4. **Tests:** `test/test_app_settings_client_preferred_prices.py` cubre defaults de settings y cliente, lectura legacy, PATCH parcial, serialización y `UpdateClient(usePreferredPrice=False, defaultPriceLevel=1)`.
+5. **Documentación:** `wiki/modules/app_settings.md` describe `useClientPreferredPrices` y la nueva semántica de `usePreferredPrice`.
+6. **Verificación:** `ruff check` OK; `ty check` OK; `pytest` dirigido **8 passed**; suite completa **473 passed**; frontend `flutter test` **492 passed** y sin errores de runtime tras hot restart.
+7. **Sin commit.** La sincronización `main` → `lite` queda pendiente para el lote final por decisión del usuario.
+
+---
+
+## Fecha: 2026-11-28 — Movimientos de caja sin turnos
+### Objetivo
+Permitir registrar y anular movimientos de caja cuando la funcionalidad de turnos está apagada (`useShifts = false`), manteniendo intacto el flujo con turnos y sin migrar datos históricos.
+
+### Resumen de Implementación
+1. **Modelo:** `BaseShiftCashMovement.shiftId` y `CreateShiftCashMovement.shiftId` pasan a `str | None = None`; un `field_validator` normaliza `""`/espacios a `None`. `createdBy` sigue obligatorio.
+2. **Policy:** `AppSettingsPolicy.use_shifts` (default `False` sin settings) y `CashMovementPolicy` (`core/policies/cash_movements/`) con `requires_open_shift`, `link_decision(shift_id)` y `standalone_deletion_decision(...)`. Las decisiones reutilizan `PolicyDecision` frozen.
+3. **Creación:** `process_cash_movement` consulta `AppSettingsTool`; con turnos activos exige `shiftId` (`InvalidOperation`) y, si llega uno, ejecuta `validate_shift_link(..., require_open=True)` sin importar la bandera. Con turnos apagados crea con `shiftId = null` anclado a `branchId` + `createdBy`.
+4. **Anulación:** el movimiento con `shiftId` conserva la validación de turno abierto; sin `shiftId` solo permite al creador, al usuario `root` o a un rol `Admin`. Nueva excepción `CashMovementDeletionForbidden` mapeada a HTTP 403.
+5. **Auth:** el middleware guarda `auth_user_role` desde `user.userRole.name`; router y controller DELETE propagan `auth_user_id` y `auth_user_role`.
+6. **Tests:** `test/test_cash_movements.py` cubre policy, normalización de `shiftId`, rechazo con turnos activos, validación de turno y anulación standalone. Dirigidos `test_cash_movements.py`, `test_reports_cash_movements.py`, `test_shifts.py` y `test_app_settings_policy.py`: **51 passed**. `ruff check` filtrado y `ty check` sin issues.
+7. **Sin migración:** los documentos históricos con `shiftId` siguen validando y anulándose con la regla del turno. El índice existente `(branchId, createdBy.id, createdAt)` cubre las consultas standalone.
+8. **Sincronización `main` → `lite`:** el backend es compartido; `lite` hereda el cambio al hacer `git merge main`. No se agregó endpoint ni colección nueva.
+9. **Sin commit.** Cambios locales en la rama `main`.
+
+### Corrección de auditoría (2026-11-28)
+1. **Filtro standalone:** `ShiftCashMovementFilterParams` agrega `standaloneOnly: bool = False`; `ShiftCashMovementsCollection.fetch_all_shift_cash_movements` filtra `shiftId` nulo/ausente/vacío solo cuando la bandera es `True`, sin alterar la consulta normal por turno.
+2. **Anulación sin IO de settings:** `delete_cash_movement` ya no consulta `AppSettingsTool` para movimientos sin turno; usa `CashMovementPolicy()` con defaults conservadores. `CashMovementPolicy.__init__` acepta `settings=None`.
+3. **Modelo:** la normalización de `shiftId` vacío se deduplicó con `Annotated[str | None, BeforeValidator(...)]`, compartido por `BaseShiftCashMovement` y `CreateShiftCashMovement`.
+4. **Tests:** `test/test_cash_movements.py` agrega creación standalone permitida, anulación standalone para creador/Admin/root, rechazo de turno cerrado y serialización con `shiftId=None`; `test/test_reports_cash_movements.py` parametriza el reporte con/sin turno. Dirigidos: **58 passed**; `ruff check` y `ty check` sin issues.
+5. **Sin commit.** Cambios locales en la rama `main`.
+
+### Ajuste de requisito: lista por usuario (2026-11-28)
+1. **Se eliminó `standaloneOnly`** de `ShiftCashMovementFilterParams` y el `$or` por `shiftId` de `ShiftCashMovementsCollection.fetch_all_shift_cash_movements`. La consulta vuelve a filtrar por `shiftId` solo cuando llega explícitamente.
+2. **Consulta por usuario:** una consulta con `createdBy` (y sucursal/fechas) devuelve movimientos con y sin turno; ya no se excluyen por `shiftId`. Se mantienen las reglas de creación (`useShifts`) y anulación (por `movement.shiftId`).
+3. **Tests:** se agregaron `test_filter_params_by_created_by_do_not_restrict_shift_id` y `test_repository_created_by_query_does_not_send_shift_filter`; se retiró cualquier validación de `standaloneOnly`. Dirigidos: **60 passed**; `ruff check` y `ty check` sin issues.
+4. **Sin commit.** Cambios locales en la rama `main`.
+
+### Nota de vigencia (2026-11-28)
+Las menciones históricas a `standaloneOnly` quedan obsoletas. La consulta por `createdBy` devuelve movimientos con y sin turno; el filtro por `shiftId` solo se aplica si llega explícitamente. La anulación sigue dependiendo del `shiftId` de cada movimiento.
+
+---
+
+## Fecha: 2026-11-28 — Reporte de arqueo de efectivo por usuario
+### Objetivo
+Extender el reporte de totales por rango (`GET /reports/total-results-by-date-range`) con los totales y cantidades de devoluciones confirmadas y notas de crédito de monto, para alimentar la nueva pantalla "Arqueo de Usuarios" del frontend sin una llamada adicional.
+
+### Resumen de Implementación
+1. **Respuesta (`app/api/v1/reports/responses.py`):** `TotalsResult` agrega `devolutionTotal`, `devolutionCount`, `creditNoteTotal` y `creditNoteCount`, todos con default `0` para no romper consumidores existentes.
+2. **Agregaciones Mongo:** `DevolutionsCollection.get_confirmed_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `status = "confirmed"` y `originalInvoicePaymentType != "credit"`; suma `total` y cuenta documentos. `CreditNotesCollection.get_amount_totals_by_user_and_date` filtra por `branchId`, `createdBy.id`, `type = "amount"` y `status in ["approved", "confirmed", "applied"]`; suma `amount` y cuenta documentos. Ambas devuelven `{"total": 0, "count": 0}` sin filas.
+3. **Repositorios/datasources:** `DevolutionsRepository` y `CreditNotesRepository` exponen el método correspondiente y delegan en su datasource, que resuelve la colección de forma perezosa.
+4. **Controller:** `ReportsController` inyecta ambos repositorios y, cuando `params.userId` existe, los consulta en paralelo con `asyncio.gather(..., return_exceptions=True)`. Cada fallo se registra y se traduce de forma independiente a ceros, por lo que una agregación caída no tumba el reporte. Sin `userId` ambos bloques quedan en cero.
+5. **Tests:** nuevo `test/test_reports_user_arqueo.py` cubre inclusión de totales/cantidades con `userId`, ceros sin `userId`, fallo independiente de cada agregación y autenticación del router (dependencia declarada y rechazo sin token). Dirigidos `test_reports_cash_movements.py`, `test_reports_user_arqueo.py`, `test_shifts.py`, `test_cash_movements.py` y `test_app_settings_policy.py`: **66 passed**.
+6. **Verificación:** `ruff check` sobre lo tocado y `ty check` completo sin issues.
+7. **Sincronización `main` → `lite`:** el backend es compartido; `lite` hereda el cambio con `git merge main`. No se agregó endpoint, colección ni índice nuevo.
+8. **Sin commit.** Cambios locales en la rama `main`.
+
+### Ajuste: autenticación del reporte (2026-11-28)
+1. **Router:** `reports_router` se construye con `dependencies=[Depends(auth_middleware)]`, por lo que todos los endpoints de reportes exigen token. No se agregó restricción por rol ni por `userId`.
+2. **Tests:** `test/test_reports_user_arqueo.py` verifica que `auth_middleware` está declarado en el router y que una petición sin `Authorization` responde `401`.
+3. **Frontend:** sin cambios; ya envía `Authorization` en todas las peticiones.
+4. **Verificación:** `pytest` dirigido **66 passed**; `ruff check` sobre lo tocado y `ty check` completo sin issues.
+5. **Sin commit.** Cambios locales en la rama `main` (el commit base intencional es `0b1d4d7`).
+
+---
+
+## Fecha: 2026-11-28 — Composite de arqueo de usuarios
+### Objetivo
+Exponer `GET /composite/users-cash-arqueo` para que el frontend cargue los resúmenes de varios usuarios en una sola llamada, manteniendo la impresión por usuario bajo demanda.
+
+### Resumen de Implementación
+1. **Modelos:** `UserCashArqueoSummaryResponse` y `UsersCashArqueoCompositeResponse` en `composite_models.py`, con totales y conteos en centavos.
+2. **Agregaciones por lote:** nuevos métodos en `InvoicesCollection`, `ReceiptsCollection`, `ShiftCashMovementsCollection`, `DevolutionsCollection` y `CreditNotesCollection`. Cada pipeline empieza por `$match` con `branchId`, rango `createdAt` y `createdBy.id: {$in: user_ids}`, antes del `$group`; se apoya en el índice existente `(branchId, createdAt)` y **no se agregaron índices nuevos**.
+3. **Filtros espejo:** facturas de contado no canceladas, abonos en efectivo no eliminados, movimientos no eliminados agrupados por `in`/`out`, devoluciones confirmadas con factura original distinta de crédito y notas `amount` en `approved/confirmed/applied`.
+4. **Repositorios/datasources:** los cinco repositorios exponen `get_*_by_users_and_date` y delegan en sus datasources.
+5. **Controller:** `CompositeController.get_users_cash_arqueo` ejecuta las cinco agregaciones en paralelo con `asyncio.gather`, inicializa una fila en ceros por cada `userId`, normaliza filas con `userId` o `_id` y mezcla movimientos `in`/`out`.
+6. **Router:** `GET /composite/users-cash-arqueo` con `branchId`, `startDate`, `endDate` y `userIds` separados por coma. Limpia y deduplica; `userIds` vacío responde `422`. Mantiene `auth_middleware`.
+7. **Tests:** nuevo `test/test_composite_users_cash_arqueo.py` cubre 3 usuarios (uno sin datos), mezcla `in`/`out`, normalización `_id`/`userId`, filtros enviados, deduplicación y `userIds` vacío. Dirigidos: **70 passed**; `ruff check` y `ty check` sin issues.
+8. **Sincronización `main` → `lite`:** backend compartido; `lite` hereda el endpoint con `git merge main`. No se agregaron índices.
+9. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-12-05 — IDs fijos y escalas `pack` por defecto
+### Objetivo
+Estabilizar los IDs de las escalas de unidades sembradas y agregar una versión `pack` de cada empaque fraccionado para permitir facturar por unidad suelta.
+
+### Resumen de Implementación
+1. **IDs fijos:** nuevo `DEFAULT_UNIT_SCALE_IDS` en `create_default_unit_scales.py` con 26 IDs legibles (`UNIT_SCALE_LIBRA`, `UNIT_SCALE_CAJA_X12_UNIDAD`, etc.), exportado desde `kardex.core.default_values`.
+2. **Backfill:** `UnitScalesCollection.sync_unit_scale_id_by_name` fija el id de las semillas existentes por nombre, sin tocar `createdAt` ni el resto del documento. El seed ahora inserta por `id` con `create_unit_scale_if_absent_by_id` (`$setOnInsert`), por lo que un renombre del usuario ya no genera duplicados.
+3. **Escalas `pack`:** `build_pack_scale` genera las 9 variantes (`Caja x10/x12/x20/x24/x30/x50/x60/x100` y `Docena`) con base `Unidad`, media parte cuando aplica y empaque completo. `defaultUnitIndex = 0` para que el POS facture por unidad primero; `wholesaleUnitIndex` apunta al empaque completo; `showBasicUnit = True` y `priceUnitFactor = 1`.
+4. **Tests:** nuevo `test/test_default_unit_scales.py` valida cobertura y unicidad de IDs, forma de las escalas `pack`, `defaultUnitIndex = 0` e IDs de las variantes `fractionPack`.
+5. **Documentación:** `wiki/modules/unit_scales.md` actualizado con las escalas continuas completas, la tabla `pack`, los IDs fijos y los nuevos métodos de colección.
+6. **Sin cambios de frontend:** la paridad del generador `UnitScalePresets.buildPack` (`defaultUnitIndex = 0`) queda pendiente en el subproyecto `kardex_app_front` para una sesión separada.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+### Pendiente
+- El backfill de IDs por `name` es temporal. Se cambiará a un flujo solo por
+  `id` cuando todas las instancias de producción ya tengan los IDs fijos
+  aplicados; entonces se eliminará `sync_unit_scale_id_by_name`.
+
+
+---
+
+## Fecha: 2026-12-06 - Segundo nombre de producto (name2)
+### Objetivo
+Agregar el atributo `name2` (segundo nombre / nombre alternativo, ej. "Nombre Quimico") al producto y su indexacion de texto, mas dos ajustes globales para controlar el campo en el frontend.
+
+### Resumen de Implementacion
+1. **Producto:** `BaseProduct.name2: str = ""` y `UpdateProduct.name2: str | None = None`. La persistencia existente (`model_dump()`) ya incluye el campo sin cambios en repos.
+2. **Indice de texto:** `desired_text_weights["name2"] = 8` y `("name2", "text")` en el `IndexModel`. No se tocaron los pesos existentes, no se agregaron prefijos/silabas ni `name2Boost`.
+3. **App settings:** `useProductName2: bool = False` y `productName2Label: str = "Nombre 2"` (max. 16, `BaseAppSetting`); equivalentes opcionales en `UpdateAppSetting`.
+4. **Alcance:** `name2` vive en `Products` y en el snapshot operativo de ventas en espera y borradores; no llega a documentos finales (facturas, entradas, salidas, traslados emitidos, PDFs, listados ni impresiones).
+5. **Tests:** nuevo `test/test_product_name2.py` (default, round-trip, PATCH parcial, limite 16 y peso 8 del indice). No se ejecutaron tests por indicacion.
+6. **Verificacion:** `ruff check` y `ty check` sin issues.
+7. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-12-06 - Saldo inicial en movimientos de caja y arqueos
+### Objetivo
+Soportar el nuevo concepto de movimiento de caja "Saldo Inicial": un movimiento `type == "in"` cuyo motivo normalizado (trim + colapso de espacios + minúsculas) sea `"saldo inicial"` se clasifica aparte para mostrarse en línea propia en arqueos, sin restarlo de las "Entradas de caja" ni romper la compatibilidad de los totales existentes.
+
+### Resumen de Implementacion
+1. **Totales (`core/shift_register/shift_totals.py`):** `ShiftTotals` agrega `initialBalanceTotal` e `initialBalanceCount` (tras `cashOutTotal`, antes de `expectedCash`). Nuevo helper puro `is_opening_balance_reason(reason)` y constante `OPENING_BALANCE_REASON = "saldo inicial"`.
+2. **Agregación (`cash_movement_totals_from_aggregation`):** ahora devuelve `(cashInTotal, cashOutTotal, initialBalanceTotal, initialBalanceCount)`. Acepta la forma nueva (`type` + `isOpeningBalance`) y la antigua (`_id` string o dict). `cashInTotal` sigue siendo inclusivo; el saldo inicial solo cuenta si el tipo es `in` y `isOpeningBalance` es `True`.
+3. **`compute_shift_totals`:** acepta `initial_balance_total`/`initial_balance_count` y solo los reporta; no los vuelve a sumar a `expectedCash` ni a `grandTotal` (ya vienen dentro de `cash_in_total`). `close_shift.py` adaptado al desempaquetado de 4 valores.
+4. **Mongo (`ShiftCashMovementsCollection`):** `get_type_totals_by_shift` y `get_type_totals_by_users_and_date` agregan `isOpeningBalance` (`$addFields`: type `in` AND `lower($trim($regexReplace($ifNull(reason, ""))))` == `"saldo inicial"`), agrupan por tipo + flag (+ `userId`) y proyectan campos planos.
+5. **Modelos:** `BaseShift` (ShiftInDb/ShiftPreview) y `ShiftArqueoTotals` agregan los mismos dos campos en el mismo orden relativo; el test de paridad sigue pasando. `UserCashArqueoSummaryResponse` también los expone.
+6. **Composite de usuarios:** el controller suma a `initialBalanceTotal`/`initialBalanceCount` las filas marcadas y mantiene `cashInMovementsTotal`/`cashInMovementsCount` inclusivos.
+7. **Tests:** `test/test_shifts.py` cubre normalización del motivo, clasificación por formas nueva/legacy, caso `out` con motivo "Saldo Inicial" que no clasifica y no doble conteo en totales; `test/test_composite_users_cash_arqueo.py` agrega filas con `isOpeningBalance` y verifica los campos nuevos conservando las expectativas inclusivas.
+8. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **711 passed**.
+9. **Sin commit.** Cambios locales en la rama `main`.

@@ -1,3 +1,7 @@
+from typing import cast
+
+from kardex.core.policies import CreditNotePolicy
+from kardex.core.inventory import fetch_product_types_map
 from kardex.repos.v1.credit_notes import CreditNoteInDb
 from kardex.services.mongo_collections.v1 import (
     CreditNotesCollection,
@@ -28,10 +32,9 @@ async def reverse_credit_note(credit_note_id: str) -> CreditNoteInDb:
 
     credit_note = CreditNoteInDb.model_validate(raw_credit_note)
 
-    if credit_note.status == "applied":
-        raise ValueError(
-            "No se puede eliminar una nota de crédito que ya fue aplicada en un recibo de pago."
-        )
+    decision = CreditNotePolicy().reversal_decision(credit_note)
+    if not decision.allowed:
+        raise ValueError(cast(str, decision.reason))
 
     async with mongo_client.start_session() as session:
         async with await session.start_transaction():
@@ -41,7 +44,15 @@ async def reverse_credit_note(credit_note_id: str) -> CreditNoteInDb:
                 and credit_note.type == "devolution"
                 and credit_note.returnedItems
             ):
+                product_types = await fetch_product_types_map(
+                    [item.product.id for item in credit_note.returnedItems]
+                )
                 for item in credit_note.returnedItems:
+                    resolved_type = product_types.get(
+                        item.product.id, item.product.productType
+                    )
+                    if resolved_type != "item":
+                        continue
                     quantity_to_remove = abs(item.quantity)
                     if quantity_to_remove == 0:
                         continue
@@ -60,7 +71,15 @@ async def reverse_credit_note(credit_note_id: str) -> CreditNoteInDb:
                     document_id=credit_note_id, session=session
                 )
 
-            # 2. Eliminar la nota de crédito
+            # 2. Marcar estado fiscal como invalidado si aplica y eliminar la nota de crédito
+            if credit_note.fiscalData is not None:
+                await credit_note_col.update_credit_note_fields_by_id(
+                    credit_note_id,
+                    {"fiscalData.fiscalStatus": "invalidated"},
+                    session=session,
+                )
+                credit_note.fiscalData.fiscalStatus = "invalidated"
+
             await credit_note_col.delete_credit_note_by_id_with_session(
                 credit_note_id=credit_note_id, session=session
             )

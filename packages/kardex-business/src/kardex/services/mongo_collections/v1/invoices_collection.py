@@ -20,6 +20,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         cursor = (
             collection.find(result.query)
@@ -37,6 +39,8 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         cursor = (
             collection.find(result.query)
@@ -58,13 +62,25 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
         result.query["saleItems.product.id"] = product_id
+        if "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
+
+        cursor_date = kargs.get("cursorDate")
+        cursor_id = kargs.get("cursorId")
+        if cursor_date is not None and cursor_id:
+            result.query["$or"] = [
+                {date_field: {"$lt": cursor_date}},
+                {date_field: cursor_date, "id": {"$lt": cursor_id}},
+            ]
 
         cursor = (
             collection.find(result.query)
             .skip(result.offset)
             .limit(result.limit)
-            .sort(date_field, -1)
+            .sort([(date_field, -1), ("id", -1)])
         )
 
         result_list = await cursor.to_list(length=None)
@@ -72,12 +88,76 @@ class InvoicesCollection(BaseMongoCollection):
 
         return result_list
 
+    async def fetch_product_sales_summary(
+        self, product_id: str, **kargs
+    ) -> dict[str, Any]:
+        collection = self._collection
+
+        date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
+
+        result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
+        result.query["saleItems.product.id"] = product_id
+        if "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
+
+        pipeline = [
+            {"$match": result.query},
+            {"$unwind": "$saleItems"},
+            {"$match": {"saleItems.product.id": product_id}},
+            {
+                "$group": {
+                    "_id": None,
+                    "invoiceIds": {"$addToSet": "$id"},
+                    "totalQuantity": {"$sum": "$saleItems.quantity"},
+                    "totalBonQuantity": {"$sum": "$saleItems.bonQuantity"},
+                    "total": {"$sum": "$saleItems.total"},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "invoiceCount": {"$size": "$invoiceIds"},
+                    "totalQuantity": 1,
+                    "totalBonQuantity": 1,
+                    "total": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        summary = await cursor.to_list(length=None)
+        await cursor.close()
+
+        if summary:
+            data = summary[0]
+            return {
+                "productId": product_id,
+                "totalQuantity": data.get("totalQuantity", 0),
+                "totalBonQuantity": data.get("totalBonQuantity", 0),
+                "total": data.get("total", 0),
+                "invoiceCount": data.get("invoiceCount", 0),
+            }
+
+        return {
+            "productId": product_id,
+            "totalQuantity": 0,
+            "totalBonQuantity": 0,
+            "total": 0,
+            "invoiceCount": 0,
+        }
+
     async def fetch_all_product_sales(self, **kargs) -> list[dict[str, Any]]:
         collection = self._collection
 
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
+        if "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         pipeline = [
             {"$match": result.query},
@@ -125,7 +205,7 @@ class InvoicesCollection(BaseMongoCollection):
         cursor = collection.find(
             {
                 "clientId": client_id,
-                "status": {"$ne": "paid"},
+                "status": {"$in": ["open", "partiallyPaid"]},
             }
         )
 
@@ -231,7 +311,7 @@ class InvoicesCollection(BaseMongoCollection):
             {
                 "$set": {
                     "amountPaid": {
-                        "$subtract": ["$amountPaid", amount_paid],
+                        "$max": [0, {"$subtract": ["$amountPaid", amount_paid]}],
                     },
                 },
             },
@@ -241,14 +321,20 @@ class InvoicesCollection(BaseMongoCollection):
                         "$cond": {
                             "if": {"$lte": ["$amountPaid", 0]},
                             "then": "open",
-                            "else": "partiallyPaid",
+                            "else": {
+                                "$cond": {
+                                    "if": {"$gte": ["$amountPaid", "$total"]},
+                                    "then": "paid",
+                                    "else": "partiallyPaid",
+                                }
+                            },
                         }
                     },
                     "paidAt": {
                         "$cond": {
-                            "if": {"$lte": ["$amountPaid", 0]},
-                            "then": None,
-                            "else": "$paidAt",
+                            "if": {"$gte": ["$amountPaid", "$total"]},
+                            "then": "$paidAt",
+                            "else": None,
                         }
                     },
                 }
@@ -287,6 +373,10 @@ class InvoicesCollection(BaseMongoCollection):
         date_field = "paidAt" if kargs.get("byPaidAt") else "createdAt"
 
         result = build_query(date_field, **kargs)
+        if kargs.get("excludeCancelled") and "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
+        if "status" not in result.query:
+            result.query["status"] = {"$ne": "cancelled"}
 
         cursor = await collection.aggregate(
             [
@@ -314,6 +404,153 @@ class InvoicesCollection(BaseMongoCollection):
             "total": 0,
         }
 
+    async def get_cash_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": "cash",
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$createdBy.id",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def get_payment_totals_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": {"$in": ["cash", "card", "transfer", "credit"]},
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "paymentType": "$paymentType",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "paymentType": "$_id.paymentType",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def get_card_transfer_bank_breakdown_by_users_and_date(
+        self,
+        branch_id: str,
+        user_ids: list[str],
+        start_date: int,
+        end_date: int,
+    ) -> list[dict[str, Any]]:
+        """Agrupa facturas de tarjeta o transferencia por usuario, método y banco."""
+        collection = self._collection
+
+        pipeline = [
+            {
+                "$match": {
+                    "branchId": branch_id,
+                    "createdAt": {"$gte": start_date, "$lte": end_date},
+                    "createdBy.id": {"$in": user_ids},
+                    "paymentType": {"$in": ["card", "transfer"]},
+                    "status": {"$ne": "cancelled"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "userId": "$createdBy.id",
+                        "method": "$paymentType",
+                        "bankAccountId": {
+                            "$ifNull": ["$bankAccountSnapshot.id", "$bankAccountId"]
+                        },
+                        "bankCode": "$bankAccountSnapshot.bankCode",
+                        "bankName": "$bankAccountSnapshot.bankName",
+                        "accountName": "$bankAccountSnapshot.accountName",
+                        "bankReference": "$bankReference",
+                    },
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "userId": "$_id.userId",
+                    "method": "$_id.method",
+                    "bankAccountId": "$_id.bankAccountId",
+                    "bankCode": "$_id.bankCode",
+                    "bankName": "$_id.bankName",
+                    "accountName": "$_id.accountName",
+                    "bankReference": "$_id.bankReference",
+                    "total": 1,
+                    "count": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def get_totals_from_invoices_by_payment_type(
         self,
         **kwargs,
@@ -327,11 +564,24 @@ class InvoicesCollection(BaseMongoCollection):
 
         start_date = kwargs.pop("startDate", None)
         end_date = kwargs.pop("endDate", None)
+        branch_ids = kwargs.pop("branchIds", None)
+        kwargs.pop("includeBranchBreakdown", None)
 
         query = kwargs
 
         if not start_date or not end_date:
             return []
+
+        if isinstance(branch_ids, list) and branch_ids:
+            query["branchId"] = (
+                branch_ids[0] if len(branch_ids) == 1 else {"$in": branch_ids}
+            )
+        elif isinstance(branch_ids, str) and branch_ids:
+            parsed_ids = [b.strip() for b in branch_ids.split(",") if b.strip()]
+            if parsed_ids:
+                query["branchId"] = (
+                    parsed_ids[0] if len(parsed_ids) == 1 else {"$in": parsed_ids}
+                )
 
         query["createdAt"] = {"$gte": start_date, "$lte": end_date}
 
@@ -346,6 +596,8 @@ class InvoicesCollection(BaseMongoCollection):
             query["createdBy.id"] = user_id
 
         query = {key: value for key, value in query.items() if value is not None}
+        if "status" not in query:
+            query["status"] = {"$ne": "cancelled"}
 
         cursor = await collection.aggregate(
             [
@@ -411,10 +663,15 @@ class InvoicesCollection(BaseMongoCollection):
                             "$cond": [{"$eq": ["$paymentType", "credit"]}, "$total", 0]
                         }
                     },
-                    # Contado: Suma todo lo que NO sea "credit"
+                    # Contado: Suma todo lo que NO sea "credit" ni "mixed"
+                    # (las facturas "mixed" se suman desde sus recibos isMixedPayment)
                     "cashSales": {
                         "$sum": {
-                            "$cond": [{"$ne": ["$paymentType", "credit"]}, "$total", 0]
+                            "$cond": [
+                                {"$not": [{"$in": ["$paymentType", ["credit", "mixed"]]}]},
+                                "$total",
+                                0,
+                            ]
                         }
                     },
                     "totalInvoices": {"$sum": 1},
@@ -504,6 +761,81 @@ class InvoicesCollection(BaseMongoCollection):
 
         return result
 
+    async def get_payment_type_totals_by_shift(
+        self, shift_id: str
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {"$match": {"shiftId": shift_id, "status": {"$ne": "cancelled"}}},
+            {
+                "$group": {
+                    "_id": "$paymentType",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def get_cancelled_payment_type_totals_by_shift(
+        self, shift_id: str
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {"$match": {"shiftId": shift_id, "status": "cancelled"}},
+            {
+                "$group": {
+                    "_id": "$paymentType",
+                    "total": {"$sum": "$total"},
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
+    async def fetch_documents_by_shift(
+        self, shift_id: str, limit: int
+    ) -> list[dict[str, Any]]:
+        collection = self._collection
+
+        pipeline = [
+            {"$match": {"shiftId": shift_id}},
+            {"$sort": {"createdAt": 1}},
+            {"$limit": limit + 1},
+            {
+                "$project": {
+                    "_id": 0,
+                    "id": 1,
+                    "docNumber": 1,
+                    "total": 1,
+                    "paymentType": 1,
+                    "bankReference": 1,
+                    "status": 1,
+                    "clientInfo.name": 1,
+                    "createdAt": 1,
+                    "cancellationReason": 1,
+                }
+            },
+        ]
+
+        cursor = await collection.aggregate(pipeline)
+        results = await cursor.to_list(length=None)
+        await cursor.close()
+
+        return results
+
     async def create_indexes(self):
         collection = self._collection
         await collection.create_indexes(
@@ -516,8 +848,10 @@ class InvoicesCollection(BaseMongoCollection):
                 IndexModel([("saleItems.product.id", 1)]),
                 IndexModel([("branchId", 1), ("saleItems.product.id", 1)]),
                 IndexModel([("branchId", 1), ("createdAt", -1)]),
+                IndexModel([("branchId", 1), ("createdAt", -1), ("id", -1)]),
                 IndexModel([("createdAt", -1)]),
                 IndexModel([("paidAt", -1)]),
                 IndexModel([("createdBy.id", 1)]),
+                IndexModel([("shiftId", 1)]),
             ]
         )

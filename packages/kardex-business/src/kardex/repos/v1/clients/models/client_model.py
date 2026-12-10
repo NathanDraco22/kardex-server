@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, Field
 from kardex.repos.v1.common.models import Coordinates
 
 
@@ -26,7 +28,9 @@ class BaseClient(BaseModel):
     group: str = ""
     coordinates: Coordinates | None = None
     personalReferences: list[PersonalReference] = []
+    usePreferredPrice: bool = True
     defaultPriceLevel: int = 1
+    fiscalProps: dict[str, Any] = Field(default_factory=dict)
 
 
 class CreateClient(BaseClient):
@@ -47,7 +51,9 @@ class UpdateClient(BaseModel):
     group: str | None = None
     coordinates: Coordinates | None = None
     personalReferences: list[PersonalReference] | None = None
+    usePreferredPrice: bool | None = None
     defaultPriceLevel: int | None = None
+    fiscalProps: dict[str, Any] | None = None
 
 
 class ClientInDb(BaseClient):

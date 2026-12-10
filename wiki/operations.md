@@ -62,8 +62,7 @@ El contenedor trabaja en `/home/server/app` y ejecuta
 | :--- | :--- | :--- |
 | `MONGO_URL` | `mongodb://localhost:27017` | Cadena de conexión al cluster multi-tenant. |
 | `MODE` | *(sin default)* | `DEV` (desarrollo) o `PROD` (oculta OpenAPI). |
-| `LITE_MODE` | `false` | Activa reglas de la edición Lite. |
-| `LET_NEGATIVE` | *(sin default)* | Sobrescribe `KardexConfig.letInvoiceWithNegative`. |
+| `LITE_MODE` | `false` | Activa reglas de la edición Lite (`followTransaction` y `createFullProductProfile`). |
 | `JWT_SECRET` | `secretApp` | Firma de tokens. **Cámbialo en producción.** |
 | `INDEXES_VERSION` | *(vacío)* | Override de emergencia de `CURRENT_INDEX_VERSION` para forzar un re-apply de índices. |
 | `APP_VERSION` | `1.0.0` | Se guarda en `Meta.appVersion`. |
@@ -73,6 +72,8 @@ El contenedor trabaja en `/home/server/app` y ejecuta
 > `DB_NAME` **ya no se usa en runtime**. La base de datos se resuelve por el header de tenant (`X-Servin`); sin header, la petición responde 400 y cualquier acceso a Mongo sin contexto lanza `TenantContextMissingError`. La herramienta legacy `tools/migrate_branch_images.py` sigue aceptando `--db-name`.
 
 > Los defaults de `JWT_SECRET` y `MONGO_URL` son de desarrollo. Nunca los uses tal cual en producción.
+>
+> **Mattermost no usa variables de entorno.** Su `url`, `botToken` y canales (`reportId`, `adjustmentId`) se guardan en el subdocumento `mattermost` del documento `Integrations` y se editan desde la pantalla de Integraciones de la app. El token se devuelve completo en `GET /integrations` (pantalla administrativa), pero no se registra en logs ni en mensajes de error.
 
 ---
 
@@ -106,11 +107,10 @@ Ajusta `KardexConfig` al arrancar (`app/app_lifespan.py`):
 
 | Bandera | `main` | `lite` |
 | :--- | :--- | :--- |
-| `letInvoiceWithNegative` | `false` | `true` |
 | `followTransaction` | `true` | `false` |
 | `createFullProductProfile` | `false` | `true` |
 
-`LET_NEGATIVE` tiene prioridad sobre `LITE_MODE` para `letInvoiceWithNegative`.
+`LITE_MODE` **no** participa en el stock negativo de facturación. La única fuente de `KardexConfig.letInvoiceWithNegative` es `AppSettings.allowNegativeStock`, sincronizada al final del arranque y tras cada `POST`/`PATCH`/`DELETE` de `app_settings`. No existe variable de entorno que controle esa bandera.
 
 ---
 

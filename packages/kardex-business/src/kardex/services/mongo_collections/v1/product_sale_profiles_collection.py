@@ -41,6 +41,12 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
                             {
                                 "$match": {
                                     "isDeleted": False,
+                                    "$or": [
+                                        {"productType": "item"},
+                                        {"productType": {"$exists": False}},
+                                        {"branchId": branch_id},
+                                        {"branchId": None},
+                                    ],
                                 },
                             },
                         ],
@@ -93,6 +99,46 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
             }
         )
         return result
+
+    async def fetch_product_sale_profile_by_branch_product_with_session(
+        self,
+        branch_id: str,
+        product_id: str,
+        session: Any,
+    ) -> dict[str, Any] | None:
+        collection = self._collection
+        return await collection.find_one(
+            {
+                "branchId": branch_id,
+                "productId": product_id,
+            },
+            session=session,
+        )
+
+    async def fetch_product_sale_profiles_by_branch_products_with_session(
+        self,
+        branch_id: str,
+        product_ids: list[str],
+        session: Any,
+    ) -> list[dict[str, Any]]:
+        """Lee en bloque los perfiles de venta de una sucursal.
+
+        Se usa dentro de la transacción de aprobación de compras para evitar
+        un `find_one` por ítem. Los ids se deduplican antes de consultar.
+        """
+        unique_product_ids = list(dict.fromkeys(product_ids))
+        if not unique_product_ids:
+            return []
+
+        collection = self._collection
+        cursor = collection.find(
+            {
+                "branchId": branch_id,
+                "productId": {"$in": unique_product_ids},
+            },
+            session=session,
+        )
+        return await cursor.to_list(length=None)
 
     async def update_product_sale_profile_by_id(
         self,
@@ -185,6 +231,28 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
                     "productId": product_sale_profile["productId"],
                 },
                 {"$setOnInsert": product_sale_profile},
+                upsert=True,
+            )
+            for product_sale_profile in product_sale_profiles
+        ]
+
+        await collection.bulk_write(update_operations, session=session)
+
+    async def bulk_upsert_product_sale_profiles(
+        self, product_sale_profiles: list[dict], session: Any
+    ) -> None:
+        if not product_sale_profiles:
+            return
+
+        collection = self._collection
+
+        update_operations = [
+            UpdateOne(
+                {
+                    "branchId": product_sale_profile["branchId"],
+                    "productId": product_sale_profile["productId"],
+                },
+                {"$set": product_sale_profile},
                 upsert=True,
             )
             for product_sale_profile in product_sale_profiles

@@ -1,4 +1,4 @@
-from typing import Tuple
+from typing import Tuple, cast
 from kardex.services.mongo_collections.v1 import (
     ReceiptsCollection,
     InvoicesCollection,
@@ -11,10 +11,25 @@ from kardex.repos.v1.invoices import InvoiceInDb
 from kardex.repos.v1.receipts import CreateReceipt, ReceiptInDb
 from kardex.repos.v1.client_transactions import ClientTransactionInDb
 from kardex.repos.v1.clients import ClientInDb
-from kardex.tools import UuidTool, TimeTools
+from kardex.tools import InvalidOperation, UuidTool, TimeTools
+from kardex.tools.app_settings_tool import AppSettingsTool
 from kardex.services import MongoService
 
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.invoice_register.process_bank_accounts import (
+    resolve_receipt_bank_account,
+)
+from kardex.core.policies import (
+    PolicyDecision,
+    ReceiptApplicationPolicy,
+    ReceiptPaymentPolicy,
+)
+
+
+def _ensure_allowed(decision: PolicyDecision) -> None:
+    """Traduce una decisión rechazada a la excepción de dominio del recibo."""
+    if not decision.allowed:
+        raise InvalidOperation(cast(str, decision.reason))
 
 
 async def process_receipt(
@@ -32,6 +47,17 @@ async def process_receipt(
     client_transaction_col = ClientTransactionsCollection.get_instance()
     client_account_col = ClientsCollection.get_instance()
 
+    settings = (
+        await AppSettingsTool().get_current_app_settings()
+        if create_receipt.paymentDetail is not None
+        else None
+    )
+    payment_decision = ReceiptPaymentPolicy(settings).evaluate(create_receipt)
+    if not payment_decision.allowed:
+        raise InvalidOperation(cast(str, payment_decision.reason))
+    await resolve_receipt_bank_account(create_receipt)
+    application_policy = ReceiptApplicationPolicy()
+
     async with mongo_client.start_session() as session:
         async with await session.start_transaction():
             # 1. Validar Cuadratura de Sumas (Total + Devoluciones + Notas de Crédito == Facturas Aplicadas)
@@ -48,25 +74,54 @@ async def process_receipt(
                     session
                 )
 
-            if total_funds != total_applied:
-                raise Exception(
-                    f"Discrepancy Error: Total Funds ({total_funds}) "
-                    f"does not match Total Applied to Invoices ({total_applied})."
+            _ensure_allowed(
+                application_policy.funds_decision(
+                    total_funds=total_funds,
+                    total_applied=total_applied,
+                )
+            )
+
+            # Validar que cada nota de crédito esté aprobada y pertenezca al cliente
+            seen_cn_ids: set[str] = set()
+            for applied_credit_note in create_receipt.appliedCreditNotes:
+                _ensure_allowed(
+                    application_policy.credit_note_duplicate_decision(
+                        applied_credit_note.creditNoteId, seen_cn_ids
+                    )
+                )
+                seen_cn_ids.add(applied_credit_note.creditNoteId)
+
+                cn_data = await credit_note_col.fetch_credit_note_by_id(
+                    applied_credit_note.creditNoteId, session=session
+                )
+                _ensure_allowed(
+                    application_policy.applied_credit_note_decision(
+                        applied_credit_note,
+                        cn_data,
+                        client_id=create_receipt.clientId,
+                    )
                 )
 
-            # Validar que cada nota de crédito esté aprobada
-            for applied_credit_note in create_receipt.appliedCreditNotes:
-                cn_data = await credit_note_col.fetch_credit_note_by_id(
-                    applied_credit_note.creditNoteId
+            # Validar cada devolución aplicada
+            seen_devolution_ids: set[str] = set()
+            for applied_devolution in create_receipt.appliedDevolutions:
+                _ensure_allowed(
+                    application_policy.devolution_duplicate_decision(
+                        applied_devolution.devolutionId, seen_devolution_ids
+                    )
                 )
-                if not cn_data:
-                    raise Exception(
-                        f"Nota de crédito {applied_credit_note.creditNoteId} no encontrada."
+                seen_devolution_ids.add(applied_devolution.devolutionId)
+
+                dev_data = await devolution_col.fetch_devolution_by_id(
+                    applied_devolution.devolutionId, session=session
+                )
+                _ensure_allowed(
+                    application_policy.applied_devolution_decision(
+                        applied_devolution,
+                        dev_data,
+                        client_id=create_receipt.clientId,
                     )
-                if cn_data.get("status") not in ("approved", "confirmed"):
-                    raise Exception(
-                        f"La nota de crédito #{cn_data.get('docNumber', '')} no está aprobada (estado: {cn_data.get('status')})."
-                    )
+                )
 
             # 2. Crear el documento de recibo
             new_receipt_data = create_receipt.model_dump()
@@ -87,20 +142,28 @@ async def process_receipt(
                 )
 
                 if current_invoice_data is None:
-                    raise Exception(f"Invoice {applied_invoice.invoiceId} not found")
+                    _ensure_allowed(
+                        application_policy.applied_invoice_decision(
+                            applied_invoice, None
+                        )
+                    )
+                    assert current_invoice_data is not None
 
                 current_invoice = InvoiceInDb.model_validate(current_invoice_data)
 
-                total_amount = current_invoice.total
-                amount_paid_so_far = current_invoice.amountPaid
-                pending_balance = total_amount - amount_paid_so_far
-
-                if applied_invoice.amountApplied > pending_balance:
-                    raise Exception(
-                        f"Overpayment Error: Payment of {applied_invoice.amountApplied} "
-                        f"exceeds pending balance of {pending_balance} "
-                        f"for Invoice {current_invoice.docNumber}"
+                invoice_devs = await devolution_col.fetch_devolutions_by_invoice_id(
+                    applied_invoice.invoiceId, None, session=session
+                )
+                has_open_devolution = any(
+                    d.get("status") == "open" for d in invoice_devs
+                )
+                _ensure_allowed(
+                    application_policy.applied_invoice_decision(
+                        applied_invoice,
+                        current_invoice,
+                        has_open_devolution=has_open_devolution,
                     )
+                )
 
                 await invoice_col.add_to_amount_paid(
                     invoice_id=applied_invoice.invoiceId,

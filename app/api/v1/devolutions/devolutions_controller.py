@@ -31,7 +31,7 @@ class DevolutionsController:
         )
 
     async def create_devolution(self, body: CreateDevolution) -> DevolutionInDb:
-        return await self.devolutions_repo.create_devolution(body)
+        return await self.devolution_register.create_devolution(body)
 
     async def get_all_devolutions(
         self, params: DevolutionFilterParams

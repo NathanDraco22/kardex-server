@@ -92,3 +92,73 @@ class DirectStockAdjustmentBlocked(KardexException):
 class MongoMigrationException(KardexException):
     def __init__(self, message: str):
         super().__init__(message)
+
+
+class ActiveShiftAlreadyExistsError(KardexException):
+    def __init__(self, message: str, user_id: str | None = None):
+        self.user_id = user_id
+        super().__init__(message)
+
+
+class ShiftNotFound(KardexException):
+    def __init__(self, message: str, shift_id: str | None = None):
+        self.shift_id = shift_id
+        super().__init__(message)
+
+
+class CashMovementNotFound(KardexException):
+    def __init__(self, message: str, movement_id: str | None = None):
+        self.movement_id = movement_id
+        super().__init__(message)
+
+
+class CashMovementDeletionForbidden(KardexException):
+    def __init__(self, message: str, movement_id: str | None = None):
+        self.movement_id = movement_id
+        super().__init__(message)
+
+
+class ShiftNotOpen(KardexException):
+    def __init__(self, message: str, shift_id: str | None = None):
+        self.shift_id = shift_id
+        super().__init__(message)
+
+
+class InvoiceCancellationRequestNotFound(KardexException):
+    def __init__(self, message: str, request_id: str | None = None):
+        self.request_id = request_id
+        super().__init__(message)
+
+
+class ReceiptCancellationRequestNotFound(KardexException):
+    def __init__(self, message: str, request_id: str | None = None):
+        self.request_id = request_id
+        super().__init__(message)
+
+
+class FiscalAuthorizationNotFound(KardexException):
+    def __init__(self, message: str, authorization_id: str | None = None):
+        self.authorization_id = authorization_id
+        super().__init__(message)
+
+
+class FiscalRangeUnavailableError(KardexException):
+    def __init__(
+        self,
+        message: str,
+        branch_id: str | None = None,
+        document_type: str | None = None,
+    ):
+        self.branch_id = branch_id
+        self.document_type = document_type
+        super().__init__(message)
+
+
+class FiscalValidationError(KardexException):
+    def __init__(self, message: str):
+        super().__init__(message)
+
+
+class FiscalAuthorizationConflictError(KardexException):
+    def __init__(self, message: str):
+        super().__init__(message)

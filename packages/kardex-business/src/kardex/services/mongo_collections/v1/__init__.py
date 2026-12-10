@@ -3,6 +3,7 @@ from .accounts_collection import AccountsCollection
 from .adjust_entries_collection import AdjustEntriesCollection
 from .adjust_exits_collection import AdjustExitsCollection
 from .adjustment_requests_collection import AdjustmentRequestsCollection
+from .bank_accounts_collection import BankAccountsCollection
 from .branches_collection import BranchesCollection
 from .client_groups_collection import ClientGroupsCollection
 from .client_transactions_collection import ClientTransactionsCollection
@@ -18,7 +19,11 @@ from .exit_docs_collection import ExitDocsCollection
 from .expiration_logs_collection import ExpirationLogsCollection
 from .expense_categories_collection import ExpenseCategoriesCollection
 from .expenses_collection import ExpensesCollection
+from .fiscal_authorizations_collection import FiscalAuthorizationsCollection
 from .integrations_collection import IntegrationsCollection
+from .invoice_cancellation_requests_collection import (
+    InvoiceCancellationRequestsCollection,
+)
 from .invoices_collection import InvoicesCollection
 from .orders_collection import OrdersCollection
 from .product_accounts_collection import ProductAccountsCollection
@@ -28,7 +33,13 @@ from .product_sale_profiles_collection import ProductSaleProfilesCollection
 from .product_stats_collection import ProductStatsCollection
 from .product_transactions_collection import ProductTransactionsCollection
 from .products_collection import ProductsCollection
+from .purchase_entries_collection import PurchaseEntriesCollection
+from .receipt_cancellation_requests_collection import (
+    ReceiptCancellationRequestsCollection,
+)
 from .receipts_collection import ReceiptsCollection
+from .shift_cash_movements_collection import ShiftCashMovementsCollection
+from .shifts_collection import ShiftsCollection
 from .suppliers_collection import SuppliersCollection
 from .transactions_collection import TransactionsCollection
 from .transfers_collection import TransfersCollection
@@ -48,6 +59,7 @@ __all__ = [
     "AdjustExitsCollection",
     "AdjustmentRequestsCollection",
     "ApiKeysCollection",
+    "BankAccountsCollection",
     "BranchesCollection",
     "ClientGroupsCollection",
     "ClientTransactionsCollection",
@@ -63,7 +75,9 @@ __all__ = [
     "ExpirationLogsCollection",
     "ExpenseCategoriesCollection",
     "ExpensesCollection",
+    "FiscalAuthorizationsCollection",
     "IntegrationsCollection",
+    "InvoiceCancellationRequestsCollection",
     "InvoicesCollection",
     "OrdersCollection",
     "ProductAccountsCollection",
@@ -73,7 +87,11 @@ __all__ = [
     "ProductStatsCollection",
     "ProductTransactionsCollection",
     "ProductsCollection",
+    "PurchaseEntriesCollection",
+    "ReceiptCancellationRequestsCollection",
     "ReceiptsCollection",
+    "ShiftCashMovementsCollection",
+    "ShiftsCollection",
     "SuppliersCollection",
     "TransactionsCollection",
     "TransfersCollection",

@@ -35,9 +35,12 @@ class BaseMongoCollection:
 
     def __init__(self, nickname: str = "") -> None:
         self.nickname = nickname
+        self._collection_override: Any = None
 
     @property
     def _collection(self) -> AsyncCollection[dict[str, Any]]:
+        if self._collection_override is not None:
+            return self._collection_override
         # Imports locales para evitar ciclos kardex_config <-> mongo_service.
         from kardex.kardex_config import kardexCtx
         from kardex.services import MongoService
@@ -46,6 +49,14 @@ class BaseMongoCollection:
         return MongoService().get_collection(
             self.collection_name, database_name=target
         )
+
+    @_collection.setter
+    def _collection(self, value: Any) -> None:
+        self._collection_override = value
+
+    @_collection.deleter
+    def _collection(self) -> None:
+        self._collection_override = None
 
     @classmethod
     def get_instance(cls: Type[T], nickname: str | None = None) -> T:
