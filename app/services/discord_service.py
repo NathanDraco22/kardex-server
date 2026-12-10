@@ -30,7 +30,7 @@ def split_message(text: str, limit: int = DEFAULT_CHUNK_LIMIT) -> list[str]:
                 chunks.append(current)
                 current = ""
             for start in range(0, len(line), limit):
-                piece = line[start:start + limit]
+                piece = line[start : start + limit]
                 if piece:
                     chunks.append(piece)
             continue
@@ -67,7 +67,8 @@ class DiscordService:
                 for fragment in split_message(text):
                     payload = {
                         "content": fragment,
-                        "username": "Kardex",
+                        "username": "Neptuno App",
+                        "avatar_url": "https://storage.googleapis.com/neptuno_bucket/avatar/neptuno_icon_desktop.png",
                         "allowed_mentions": {"parse": []},
                     }
                     response = await client.post(

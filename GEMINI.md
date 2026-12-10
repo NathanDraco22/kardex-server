@@ -1,5 +1,25 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-09 (Separación de Templates en `AppNotifier` y Notificación de Cierre de Turno)
+### Objetivo
+Extraer los templates de mensajes de `app/core/app_notifier/app_notifier.py` a `app/core/app_notifier/notifier_templates.py` y agregar una notificación automática con los resultados consolidados al cerrar un turno.
+
+### Resumen Técnico
+- **`app/core/app_notifier/notifier_templates.py`**:
+  - Movidos `month_es`, `build_test_message_template`, `adjustment_template`, `daily_report_template` y `executive_report_template`.
+  - Agregado `shift_closed_template(shift: ShiftInDb)` con encabezado de sucursal/documento/responsables, desglose de facturas, recibos, movimientos de caja, devoluciones/notas de crédito, arqueo de efectivo (esperado, contado, diferencia) y `grandTotal`.
+- **`app/core/app_notifier/app_notifier.py`**:
+  - Delegación de armado de mensajes a `notifier_templates.py` y nuevo método `AppNotifier.notify_shift_closed(shift)` despachado por el canal `"report"`.
+- **`app/api/v1/shifts/shifts_router.py` & `shifts_controller.py`**:
+  - Inyectado `BackgroundTasks` en `POST /api/v1/shifts/{shift_id}/close` (`bg_tasks: BackgroundTasks | None = None` en `ShiftsController.close_shift`) para encolar `AppNotifier().notify_shift_closed(result)` en segundo plano.
+- **`test/test_app_notifier_channels.py`**:
+  - Agregadas pruebas unitarias para renderizado de templates, formato de `shift_closed_template` (cuadrado, sobrante, faltante, notas) y despacho multi-proveedor de `notify_shift_closed`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_app_notifier_channels.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_app_notifier_channels.py test/test_shifts.py -q`: `48 passed in 1.95s`
+
 ## Fecha: 2026-12-08 (Reporte de Ventas y Flujos Multisucursal en `/reports/total-results-by-date-range`)
 ### Objetivo
 Extender `GET /api/v1/reports/total-results-by-date-range` para soportar consultas multisucursal (`branchIds` o todas las sucursales cuando se omite `branchId`) y devolver opcionalmente el desglose resumido por sucursal (`branchBreakdown`) manteniendo retrocompatibilidad con `branchId`.

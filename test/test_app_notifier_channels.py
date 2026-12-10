@@ -8,7 +8,14 @@ import pytest
 
 import app.core.app_notifier.app_notifier as app_notifier_module
 from app.core.app_notifier.app_notifier import AppNotifier
+from app.core.app_notifier.notifier_templates import (
+    adjustment_template,
+    build_test_message_template,
+    shift_closed_template,
+)
+from kardex.repos.v1.common.models import UserInfo
 from kardex.repos.v1.integrations import IntegrationInDb
+from kardex.repos.v1.shifts import ShiftInDb
 
 URL = "https://mattermost.example.com"
 TOKEN = "token-mattermost"
@@ -668,3 +675,103 @@ async def test_discord_exception_logs_without_webhook(
     assert "report-token" not in caplog.text
     assert "adjust-token" not in caplog.text
     telegram.send_message.assert_awaited_once_with("tg-report", "Hola")
+
+
+def _sample_shift(**overrides: object) -> ShiftInDb:
+    base: dict = {
+        "id": "shift-1",
+        "branchId": "branch-1",
+        "branchName": "Sucursal Central",
+        "docNumber": "TRN-0001",
+        "status": "closed",
+        "initialCash": 50000,
+        "openedBy": UserInfo(id="u1", name="Ana"),
+        "openedAt": 1733745600000,
+        "closedBy": UserInfo(id="u1", name="Ana"),
+        "closedAt": 1733774400000,
+        "createdAt": 1733745600000,
+        "invoiceCashTotal": 120000,
+        "invoiceTransferTotal": 30000,
+        "invoiceCardTotal": 20000,
+        "invoiceOtherTotal": 0,
+        "invoiceCashSalesTotal": 170000,
+        "invoiceCreditTotal": 25000,
+        "invoiceTotal": 195000,
+        "invoiceCount": 5,
+        "receiptCashTotal": 10000,
+        "receiptTransferTotal": 5000,
+        "receiptCardTotal": 0,
+        "receiptOtherTotal": 0,
+        "receiptTotal": 15000,
+        "receiptCount": 2,
+        "devolutionTotal": 5000,
+        "devolutionCount": 1,
+        "creditNoteTotal": 0,
+        "creditNoteCount": 0,
+        "cashInTotal": 20000,
+        "cashOutTotal": 10000,
+        "expectedCash": 185000,
+        "countedCash": 185000,
+        "cashDifference": 0,
+        "totalTransfers": 35000,
+        "totalCardsAndOthers": 20000,
+        "grandTotal": 190000,
+        "closingNotes": "",
+    }
+    base.update(overrides)
+    return ShiftInDb.model_validate(base)
+
+
+def test_notifier_templates_basic_rendering() -> None:
+    assert "soy un bot" in build_test_message_template()
+    adj = adjustment_template("Central", "ADJ-01", "in", "Carlos")
+    assert "Central" in adj
+    assert "ADJ-01" in adj
+    assert "Entrada" in adj
+    assert "Carlos" in adj
+
+
+def test_shift_closed_template_formats_totals_and_differences() -> None:
+    cuadrado = shift_closed_template(_sample_shift())
+    assert "Cierre de Turno" in cuadrado
+    assert "TRN-0001" in cuadrado
+    assert "Sucursal Central" in cuadrado
+    assert "1,950.00" in cuadrado
+    assert "0.00 (Cuadrado" in cuadrado
+    assert "1,900.00" in cuadrado
+    assert "Notas:" not in cuadrado
+
+    sobrante = shift_closed_template(
+        _sample_shift(countedCash=190000, cashDifference=5000, closingNotes="Todo bien")
+    )
+    assert "+50.00 (Sobrante)" in sobrante
+    assert "Notas: Todo bien" in sobrante
+
+    faltante = shift_closed_template(
+        _sample_shift(countedCash=180000, cashDifference=-5000)
+    )
+    assert "-50.00 (Faltante" in faltante
+
+
+@pytest.mark.asyncio
+async def test_notify_shift_closed_dispatches_to_report_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    integration = _integration(
+        telegram={"isActive": True, "reportId": "tg-report", "adjustmentId": "tg-adj"},
+        discord=_discord_active(),
+    )
+    telegram, _, discord = _install(monkeypatch, integration)
+    shift = _sample_shift()
+
+    await AppNotifier().notify_shift_closed(shift)
+
+    telegram.send_message.assert_awaited_once()
+    tg_channel, tg_text = telegram.send_message.await_args.args
+    assert tg_channel == "tg-report"
+    assert "*Cierre de Turno*" in tg_text
+
+    discord.send_message.assert_awaited_once()
+    dc_url, dc_text = discord.send_message.await_args.args
+    assert dc_url == DISCORD_REPORT
+    assert "**Cierre de Turno**" in dc_text

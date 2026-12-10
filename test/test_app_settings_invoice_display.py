@@ -24,6 +24,7 @@ def test_create_app_setting_invoice_display_defaults_false():
     settings = CreateAppSetting()
     assert settings.showInvoiceItemsSummary is False
     assert settings.showInvoiceOrderCreator is False
+    assert settings.showInvoiceReturns is False
     assert settings.chargeConvertedOrdersToShift is False
     assert settings.requireShiftForConvertedOrders is False
 
@@ -37,14 +38,16 @@ def test_legacy_app_setting_without_invoice_display_fields_defaults_false():
     settings = AppSettingInDb.model_validate(legacy_doc)
     assert settings.showInvoiceItemsSummary is False
     assert settings.showInvoiceOrderCreator is False
+    assert settings.showInvoiceReturns is False
     assert settings.chargeConvertedOrdersToShift is False
     assert settings.requireShiftForConvertedOrders is False
 
 
 def test_update_app_setting_partial_serialization():
-    patch = UpdateAppSetting(showInvoiceItemsSummary=True)
+    patch = UpdateAppSetting(showInvoiceItemsSummary=True, showInvoiceReturns=True)
     assert patch.model_dump(exclude_unset=True) == {
         "showInvoiceItemsSummary": True,
+        "showInvoiceReturns": True,
     }
 
 
