@@ -164,7 +164,7 @@ def normalize_invoice_discounts(
         if item.discountType == "percentage":
             pct = max(0, min(100, item.discountPercentage))
             item.discountPercentage = pct
-            item.totalDiscount = round(item.subTotal * pct / 100)
+            item.totalDiscount = ((max(0, item.subTotal) * pct) + 50) // 100
         elif item.discountType == "amount":
             item.discountPercentage = 0
             item.totalDiscount = max(0, min(item.subTotal, item.totalDiscount))
@@ -173,7 +173,7 @@ def normalize_invoice_discounts(
                 pct = min(100, item.discountPercentage)
                 item.discountType = "percentage"
                 item.discountPercentage = pct
-                item.totalDiscount = round(item.subTotal * pct / 100)
+                item.totalDiscount = ((max(0, item.subTotal) * pct) + 50) // 100
             elif item.totalDiscount > 0:
                 item.discountType = "amount"
                 item.discountPercentage = 0
@@ -193,7 +193,7 @@ def normalize_invoice_discounts(
     if create_invoice.discountType == "percentage":
         pct = max(0, min(100, create_invoice.discountValue))
         create_invoice.discountValue = pct
-        create_invoice.invoiceDiscount = round(items_net_total * pct / 100)
+        create_invoice.invoiceDiscount = ((max(0, items_net_total) * pct) + 50) // 100
         create_invoice.invoiceDiscount = rounding.invoice_discount(
             create_invoice.invoiceDiscount
         )
@@ -304,10 +304,14 @@ async def process_invoice(
             # 4. ACTUALIZAR PEDIDO (USANDO TU MÉTODO EXISTENTE)
             # ==========================================
             if create_invoice.orderNumber:
-                # Preparamos el diccionario de actualización
+                # Sincronizamos la orden completada con los totales y descuento finales de la factura
                 order_update_payload = {
                     "invoiceId": new_invoice_id,
-                    "status": "completed",  # O el estado que marque cierre
+                    "status": "completed",
+                    "discountType": new_invoice_in_db.discountType,
+                    "discountValue": new_invoice_in_db.discountValue,
+                    "invoiceDiscount": new_invoice_in_db.invoiceDiscount,
+                    "total": new_invoice_in_db.total,
                     "updatedAt": current_time,
                 }
 

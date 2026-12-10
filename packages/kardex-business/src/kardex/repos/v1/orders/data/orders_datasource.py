@@ -34,6 +34,12 @@ class OrdersDataSource:
         collection = OrdersCollection.get_instance()
         return await collection.update_order_draft_by_id(order_id, order)
 
+    async def update_order_discount_by_id(
+        self, order_id: str, order: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        collection = OrdersCollection.get_instance()
+        return await collection.update_order_discount_by_id(order_id, order)
+
     async def delete_order_draft_by_id(self, order_id: str) -> dict[str, Any] | None:
         collection = OrdersCollection.get_instance()
         return await collection.delete_order_draft_by_id(order_id)

@@ -7,10 +7,34 @@ from kardex.services.mongo_collections.v1 import (
     OrdersCollection,
     ProductAccountsCollection,
 )
+from kardex.repos.v1.common.models import DiscountType
 from kardex.repos.v1.orders import CreateOrder, OrderInDb
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.tools import UuidTool, TimeTools, InsufficientBalanceError
 from kardex.services import MongoService
+
+
+def round_half_up_percentage(base_amount: int, pct: int) -> int:
+    """Calcula `pct%` de `base_amount` con redondeo exacto mitad-hacia-arriba (`HALF_UP`)."""
+    if base_amount <= 0 or pct <= 0:
+        return 0
+    clamped_pct = max(0, min(100, pct))
+    return ((base_amount * clamped_pct) + 50) // 100
+
+
+def compute_order_global_discount(
+    items_net_total: int,
+    discount_type: DiscountType | None,
+    discount_value: int,
+) -> tuple[DiscountType | None, int, int]:
+    """Calcula `(discountType, discountValue, invoiceDiscount)` sobre `items_net_total`."""
+    if discount_type == "percentage":
+        pct = max(0, min(100, discount_value))
+        return "percentage", pct, round_half_up_percentage(items_net_total, pct)
+    if discount_type == "amount":
+        amt = max(0, min(items_net_total, discount_value))
+        return "amount", amt, amt
+    return None, 0, 0
 
 
 def normalize_order_totals(create_order: CreateOrder) -> None:
@@ -27,12 +51,21 @@ def normalize_order_totals(create_order: CreateOrder) -> None:
         if item.discountPercentage > 0:
             pct = max(0, min(100, item.discountPercentage))
             item.discountPercentage = pct
-            item.totalDiscount = round(item.subTotal * pct / 100)
+            item.totalDiscount = round_half_up_percentage(item.subTotal, pct)
         else:
             item.totalDiscount = max(0, min(item.subTotal, item.totalDiscount))
         item.total = max(0, item.subTotal - item.totalDiscount)
 
-    create_order.total = sum(item.total for item in create_order.saleItems)
+    items_net_total = sum(item.total for item in create_order.saleItems)
+    resolved_type, resolved_value, invoice_discount = compute_order_global_discount(
+        items_net_total,
+        create_order.discountType,
+        create_order.discountValue,
+    )
+    create_order.discountType = resolved_type
+    create_order.discountValue = resolved_value
+    create_order.invoiceDiscount = invoice_discount
+    create_order.total = max(0, items_net_total - invoice_discount)
 
 
 async def process_order(

@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from kardex.repos.v1.orders import CreateOrder, UpdateOrder, OrderInDb
 from kardex.repos.v1.common.models import (
     ClientInfo,
+    DiscountType,
     InvoiceFiscalData,
     PaymentDetail,
     PaymentType,
@@ -37,6 +38,8 @@ class ConvertOrderToInvoiceRequest(BaseModel):
     paymentDetail: PaymentDetail | None = None
     fiscalData: InvoiceFiscalData | None = None
     clientInfo: ClientInfo | None = None
+    discountType: DiscountType | None = None
+    discountValue: int | None = None
 
 
 @orders_router.post("/make-invoice/{order_id}")
@@ -45,6 +48,8 @@ async def convert_order_to_invoice(
     req: Request,
     body: ConvertOrderToInvoiceRequest | None = None,
 ) -> ConvertOrderToInvoiceResponse:
+    has_discount_type = body is not None and "discountType" in body.model_fields_set
+    has_discount_value = body is not None and "discountValue" in body.model_fields_set
     invoice, order = await orders_controller.convert_order_to_invoice(
         order_id,
         invoiced_by_user_id=getattr(req.state, "auth_user_id", None),
@@ -56,6 +61,10 @@ async def convert_order_to_invoice(
         payment_detail=body.paymentDetail if body is not None else None,
         fiscal_data=body.fiscalData if body is not None else None,
         client_info=body.clientInfo if body is not None else None,
+        discount_type=body.discountType if body is not None else None,
+        discount_value=body.discountValue if body is not None else None,
+        has_discount_type=has_discount_type,
+        has_discount_value=has_discount_value,
     )
     return ConvertOrderToInvoiceResponse(invoice=invoice, order=order)
 

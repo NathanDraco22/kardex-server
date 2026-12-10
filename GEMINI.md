@@ -1,5 +1,21 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-10 (Descuento global de factura en Cotizaciones y Órdenes)
+### Objetivo
+Sincronizar `discountType`, `discountValue` e `invoiceDiscount` en órdenes/cotizaciones desde su creación, permitir agregar, modificar o borrar el descuento global en borradores (`PATCH /orders/{order_id}`) y propagarlo al convertir a factura (`POST /orders/make-invoice/{order_id}`).
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/repos/v1/orders/models/order_model.py`**: Agregados `discountType`, `discountValue` e `invoiceDiscount` en `BaseOrder` y `UpdateOrder`.
+- **`packages/kardex-business/src/kardex/core/order_register/process_order.py`**: Agregado `compute_order_global_discount` e integrado en `normalize_order_totals`.
+- **`app/api/v1/orders/orders_router.py` & `orders_controller.py`**: Normalización de `draft` en `create_order`; recálculo en servidor en `update_order_draft_by_id` usando `model_fields_set` (incluyendo borrado con `discountType: null`); soporte de herencia y override parcial/total en `ConvertOrderToInvoiceRequest` y `OrdersController.convert_order_to_invoice`.
+- **`packages/kardex-business/src/kardex/core/invoice_register/process_invoice.py`**: Sincronizados `discountType`, `discountValue`, `invoiceDiscount` y `total` al marcar la orden como `completed`.
+- **`test/test_order_global_discount.py`**: Pruebas unitarias de cálculo, actualización y conversión a factura.
+
+### Verificación
+- `ruff check` (archivos tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest test/test_order_global_discount.py test/test_app_settings_invoice_display.py -q`: `12 passed`
+
 ## Fecha: 2026-12-09 (Separación de Templates en `AppNotifier` y Notificación de Cierre de Turno)
 ### Objetivo
 Extraer los templates de mensajes de `app/core/app_notifier/app_notifier.py` a `app/core/app_notifier/notifier_templates.py` y agregar una notificación automática con los resultados consolidados al cerrar un turno.

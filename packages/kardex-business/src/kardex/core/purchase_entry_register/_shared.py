@@ -5,6 +5,8 @@ from kardex.core.policies.inventory.purchase_entry_pricing_policy import (
     PurchaseEntryLineCalculation,
     PurchaseEntryPricingPolicy,
     PurchaseEntryTotalsCalculation,
+    cost_decimal_to_cents,
+    normalize_cost_decimal,
     to_basis_points,
 )
 from kardex.repos.v1.common.models import UserInfo
@@ -130,10 +132,16 @@ def build_purchase_items(
 
         unit = resolve_unit_metadata(product, item.conversionFactor)
         apply_tax = bool(getattr(item, "applyTax", False))
+        cost_decimal = normalize_cost_decimal(getattr(item, "costDecimal", None))
+        resolved_cost = (
+            cost_decimal_to_cents(cost_decimal)
+            if cost_decimal is not None
+            else item.cost
+        )
 
         line: PurchaseEntryLineCalculation = (
             PurchaseEntryPricingPolicy.calculate_line(
-                cost=item.cost,
+                cost=resolved_cost,
                 quantity=item.quantity,
                 bonus_quantity=item.bonusQuantity,
                 price_unit_factor=product.priceUnitFactor,
@@ -142,6 +150,7 @@ def build_purchase_items(
                 invoice_basis_points=cost_invoice_basis_points,
                 additional_basis_points=cost_additional_basis_points,
                 tax_basis_points=tax_bp if apply_tax else 0,
+                cost_decimal=cost_decimal,
             )
         )
 
@@ -162,7 +171,8 @@ def build_purchase_items(
                 quantity=item.quantity,
                 bonusQuantity=item.bonusQuantity,
                 totalQuantity=line.totalQuantity,
-                cost=item.cost,
+                cost=resolved_cost,
+                costDecimal=cost_decimal,
                 discountType=item.discountType,
                 discountValue=item.discountValue,
                 grossSubtotal=line.grossSubtotal,
@@ -214,6 +224,7 @@ def recalculate_purchase_items(
             invoice_basis_points=cost_invoice_basis_points,
             additional_basis_points=cost_additional_basis_points,
             tax_basis_points=tax_bp if item.applyTax else 0,
+            cost_decimal=item.costDecimal,
         )
         rebuilt.append(
             item.model_copy(
