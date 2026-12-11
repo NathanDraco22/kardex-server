@@ -56,6 +56,7 @@ real de `services/mongo_collections/v1/`.
 
 - `credit_notes` sustituye progresivamente a `devolutions`; ambos conviven y `composite` consolida los tres saldos.
 - `hold_sales` persiste ventas en espera por sucursal, no es un carrito local.
+- `invoices` y `orders` comparten `InvoiceTotalsPolicy` para normalizar subtotales, descuentos y total: ver [`../invoice_totals_policy.md`](../invoice_totals_policy.md).
 
 ---
 

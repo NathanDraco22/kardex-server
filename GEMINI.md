@@ -1,5 +1,41 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-11 (BranchPolicy: solo root crea sucursales y cambia isCommerce)
+
+### Objetivo
+Formalizar como policy pura las dos reglas de autorización del usuario `root` sobre sucursales y aplicarlas en el backend, que hasta ahora solo exigía token.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/core/policies/branches/branch_policy.py`** (nuevo): `BranchPolicy.creation_decision` (solo `root`) y `commerce_change_decision` (solo `root` cuando `isCommerce` cambia; enviar el mismo valor actual no cuenta como cambio).
+- **`core/policies/__init__.py`**: exporta `BranchPolicy`.
+- **`tools/kardex_exceptions.py`, `tools/__init__.py` y `app/regis_exception_handlers.py`**: nueva `BranchOperationForbidden` mapeada a `403 Forbidden`.
+- **`repos/v1/branches/branches_repository.py`**: aplica la policy antes de crear y antes de actualizar; en el update lee la sucursal actual solo si llega `isCommerce` booleano. La importación de la policy usa el submódulo directo para evitar el ciclo `tools → branches_tool → branches_repository → core.policies`.
+- **`app/api/v1/branches/branches_router.py` y `branches_controller.py`**: propagan `auth_user_id` desde `req.state`.
+- **`test/test_branch_policy.py`** (nuevo) y `test/test_policies_public_api.py`: tabla de decisión, enforcement con datasource falso y export público.
+
+### Verificación
+- `ruff check` (paquete, app y tests tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest test/test_branch_policy.py test/test_policies_public_api.py`: `30 passed`
+- `pytest -q` (suite completa): `968 passed, 2 failed`; los 2 fallos son de `test_discord_service.py` por configuración local (`Neptuno App` vs `Kardex`), ajenos a este cambio.
+- Sin commit. Rama `main`.
+
+## Fecha: 2026-12-11 (Documentación wiki de InvoiceTotalsPolicy)
+
+### Objetivo
+Documentar en `wiki/` la policy `InvoiceTotalsPolicy` del backend, su contrato, algoritmo, integración y paridad con el frontend, únicamente en la rama `main` y sin tocar código ni la edición `lite`.
+
+### Resumen Técnico
+- **Nueva página `wiki/invoice_totals_policy.md`:** problema, contrato de entradas/salidas, invariantes, modo normal en micro-centavos, reparto por mayor remainder, modo legado `round_up`, integración en facturas/pedidos, alcance, pruebas y mantenimiento.
+- **Enlaces actualizados:** `wiki/INDEX.md`, `wiki/project_index.md`, `wiki/conventions.md`, `wiki/architecture.md`, `wiki/modules/app_settings.md`, `wiki/modules/INDEX.md` y `wiki/fiscal.md`.
+- **Aclaraciones:** la policy es previa a impuestos y no reparte IVA; el proveedor fiscal lo calcula después. `round_up=False` significa modo normal, no ausencia de policy. `InvoiceRoundingPolicy` queda como helper legado.
+- **Sin cambios de código, tests, contratos ni datos.**
+
+### Verificación
+- `git diff --check` sin errores de whitespace.
+- Enlaces relativos nuevos revisados contra los archivos existentes.
+- Sin commit.
+
 ## Fecha: 2026-12-11 (InvoiceTotalsPolicy backend: reparto de centavos en facturas)
 ### Objetivo
 Evitar la pérdida de centavos al redondear cada línea de factura por separado. Los totales de líneas, descuentos e IVA deben cuadrar con la cabecera, manteniendo todos los importes como `int` en centavos y conservando el modo legado `roundUpInvoiceTotals`.

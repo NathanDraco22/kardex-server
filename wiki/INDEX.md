@@ -57,6 +57,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | Un endpoint HTTP | `app/api/v1/<modulo>/<modulo>_router.py` |
 | La orquestación de un caso de uso | `app/api/v1/<modulo>/<modulo>_controller.py` |
 | Reglas de negocio de una entidad | `kardex/repos/v1/<entidad>/<entidad>_repository.py` |
+| Totales de factura/pedido | `kardex/core/policies/invoices/invoice_totals_policy.py` ([`invoice_totals_policy.md`](./invoice_totals_policy.md)) |
 | Una consulta o escritura a Mongo | `kardex/repos/v1/<entidad>/data/<entidad>_datasource.py` |
 | El nombre de una colección | `kardex/services/mongo_collections/v1/<entidad>_collection.py` |
 | Un proceso que toca varias entidades | `kardex/core/<proceso>/` |
@@ -92,6 +93,7 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 | :--- | :--- |
 | [`architecture.md`](./architecture.md) | Capas, flujo de una petición, árbol de carpetas, multi-tenant y flujos de negocio (facturación, notas de crédito, recibos, ajustes, importaciones, scheduler, Lite). |
 | [`fiscal.md`](./fiscal.md) | Capa fiscal extensible (Fase 0): `Envelope + props`, modelos comunes, `_flatten_update`, `FiscalPolicy`, `FiscalInvoiceTemplatePolicy` y `FiscalProvider` en `InvoiceRegister`. |
+| [`invoice_totals_policy.md`](./invoice_totals_policy.md) | `InvoiceTotalsPolicy`: reparto de centavos en facturas y pedidos, modos normal/legado, integración y paridad con frontend. |
 | [`conventions.md`](./conventions.md) | Naming, `camelCase`, centavos, timestamps, repositorios, excepciones, colecciones, filtros, tests y pre-commit. |
 | [`security.md`](./security.md) | Guards, headers de tenant/sucursal, routers sin guard y cómo proteger un módulo nuevo. |
 | [`operations.md`](./operations.md) | Instalación, ejecución, Docker, variables de entorno, OpenAPI, scheduler y problemas comunes. |
@@ -120,9 +122,9 @@ Punto de entrada de la wiki del backend. **Lee esto antes de explorar el código
 
 | Tarea | Archivos a abrir |
 | :--- | :--- |
-| Facturación / POS | `app/api/v1/invoices/`, `kardex/core/invoice_register/`, `kardex/core/product_ledger/` |
+| Facturación / POS | `app/api/v1/invoices/`, `kardex/core/invoice_register/`, `kardex/core/product_ledger/`, [`invoice_totals_policy.md`](./invoice_totals_policy.md) |
 | Facturación fiscal (HN / SV) | [`fiscal.md`](./fiscal.md), `kardex/core/fiscal/`, `kardex/core/policies/fiscal/`, `kardex/repos/v1/common/models/fiscal_models.py` |
-| Pedidos / cotizaciones | `app/api/v1/orders/`, `kardex/core/order_register/` |
+| Pedidos / cotizaciones | `app/api/v1/orders/`, `kardex/core/order_register/`, [`invoice_totals_policy.md`](./invoice_totals_policy.md) |
 | Notas de crédito | [`modules/credit_notes.md`](./modules/credit_notes.md), `kardex/core/credit_note_register/` |
 | Cobros / recibos | `app/api/v1/receipts/`, `kardex/core/receipt_register/` |
 | Devoluciones legacy | `app/api/v1/devolutions/`, `kardex/core/devolution_register/` |

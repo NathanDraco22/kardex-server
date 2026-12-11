@@ -152,6 +152,7 @@ flowchart LR
 
 - La factura descuenta stock vía `inventory_engine` y registra movimientos en `ProductTransactions`.
 - Si es a crédito, impacta `ClientTransactions` y el balance del cliente mediante `ClientFinanceEngine` (`kardex/core/finance/`).
+- Antes de persistir, `normalize_invoice_discounts` delega en `InvoiceTotalsPolicy` para repartir centavos entre líneas y cabecera; el proveedor fiscal calcula el IVA después sobre esas líneas ya normalizadas. Ver [`invoice_totals_policy.md`](./invoice_totals_policy.md).
 - `KardexConfig.followTransaction` decide si el flujo formal de kárdex está activo.
 - `KardexConfig.letInvoiceWithNegative` permite o bloquea facturar sin stock; se sincroniza desde `AppSettings.allowNegativeStock` (ver §8).
 

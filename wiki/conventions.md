@@ -55,6 +55,8 @@ La regla de `camelCase` en modelos es **no negociable**: es el contrato con Flut
 | Identificadores | `str` | UUID generado con `UuidTool` o id alfanumérico |
 | Booleanos | `bool` | Sin conversiones ambiguas |
 
+Los totales de facturas y pedidos se normalizan con `InvoiceTotalsPolicy` ([`invoice_totals_policy.md`](./invoice_totals_policy.md)); no reimplementes el reparto de centavos en controllers ni vistas.
+
 ```python
 # Correcto
 createdAt: int          # 1731456000000
@@ -118,7 +120,9 @@ class ProductsRepository:
 - Se testean con tablas de decisión y sin base de datos.
 - Las decisiones compartidas como `PolicyDecision(allowed, reason)` o `CancellationDecision(allowed, reason)` exigen un `reason` no vacío cuando `allowed=False`.
 
-Ejemplos: `AppSettingsPolicy`, `ConvertedOrderShiftPolicy`, `ReceiptPaymentPolicy`, `ReceiptApplicationPolicy`, `InvoiceCancellationPolicy`, `ReceiptCancellationPolicy`, `CreditNotePolicy`, `DevolutionPolicy`, `InvoiceRoundingPolicy`, `PolicyDecision` y `CancellationDecision`.
+Ejemplos: `AppSettingsPolicy`, `BranchPolicy`, `ConvertedOrderShiftPolicy`, `ReceiptPaymentPolicy`, `ReceiptApplicationPolicy`, `InvoiceCancellationPolicy`, `ReceiptCancellationPolicy`, `CreditNotePolicy`, `DevolutionPolicy`, `InvoiceTotalsPolicy`, `PolicyDecision` y `CancellationDecision`.
+
+`InvoiceTotalsPolicy` es una policy de cálculo puro: no decide sí/no, sino que devuelve un `InvoiceTotalsResult` con líneas y cabecera ya cuadradas. `InvoiceRoundingPolicy` queda como helper legado de redondeo a unidades enteras; el flujo actual de facturas y pedidos usa `InvoiceTotalsPolicy`.
 
 ---
 

@@ -15,8 +15,10 @@ branches_router = APIRouter(
 
 
 @branches_router.post("")
-async def create_branch(body: CreateBranch) -> BranchInDb:
-    return await branches_controller.create_branch(body)
+async def create_branch(body: CreateBranch, req: Request) -> BranchInDb:
+    return await branches_controller.create_branch(
+        body, auth_user_id=getattr(req.state, "auth_user_id", None)
+    )
 
 
 @branches_router.get("")
@@ -61,8 +63,14 @@ async def get_branch_by_id(
 
 
 @branches_router.patch("/{branch_id}")
-async def update_branch_by_id(branch_id: str, body: UpdateBranch) -> BranchInDb:
-    return await branches_controller.update_branch_by_id(branch_id, body)
+async def update_branch_by_id(
+    branch_id: str, body: UpdateBranch, req: Request
+) -> BranchInDb:
+    return await branches_controller.update_branch_by_id(
+        branch_id,
+        body,
+        auth_user_id=getattr(req.state, "auth_user_id", None),
+    )
 
 
 @branches_router.delete("/{branch_id}")
