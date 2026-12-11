@@ -2,6 +2,7 @@ from typing import Any
 
 from kardex.tools import UuidTool, TimeTools
 from kardex.kardex_config import KardexConfig
+from kardex.repos.v1.common.models import SaleItem
 from kardex.repos.v1.invoices import CreateInvoice, InvoiceInDb
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.core.inventory import (
@@ -27,7 +28,12 @@ from kardex.services.mongo_collections.v1 import (
 )
 
 from kardex.core.fiscal import FiscalProvider, NoOpFiscalProvider
-from kardex.core.policies import InvoiceRoundingPolicy
+from kardex.core.policies import (
+    InvoiceDiscountType,
+    InvoiceLineInput,
+    InvoiceTotalsInput,
+    InvoiceTotalsPolicy,
+)
 from kardex.core.invoice_register.process_bank_accounts import (
     resolve_invoice_bank_accounts,
     resolve_use_bank_accounts_flag,
@@ -50,8 +56,8 @@ async def _prepare_and_execute_invoice_inventory(
 ) -> dict[str, ProductAccountInDb]:
     """Procesa la salida de inventario únicamente para ítems inventariables (`productType == 'item'`)."""
     product_ids = list({item.product.id for item in create_invoice.saleItems})
-    product_types, price_unit_factors = (
-        await fetch_product_types_and_price_factors_map(product_ids)
+    product_types, price_unit_factors = await fetch_product_types_and_price_factors_map(
+        product_ids
     )
 
     accounts_data = await product_account_col.get_accounts_by_branch_id(
@@ -140,74 +146,101 @@ async def _prepare_and_execute_invoice_inventory(
     return accounts_dict
 
 
+def _resolve_line_discount(item: SaleItem) -> tuple[InvoiceDiscountType, int]:
+    """Determina el tipo y valor solicitado de descuento de una línea."""
+
+    if item.discountType == "percentage":
+        return "percentage", max(0, min(item.discountPercentage, 100))
+    if item.discountType == "amount":
+        return "amount", max(0, item.totalDiscount)
+    if item.discountPercentage > 0:
+        return "percentage", min(item.discountPercentage, 100)
+    if item.totalDiscount > 0:
+        return "amount", item.totalDiscount
+    return "none", 0
+
+
 def normalize_invoice_discounts(
     create_invoice: CreateInvoice, *, round_up: bool = False
 ) -> None:
-    """Valida y normaliza los subtotales y descuentos por ítem y el descuento global de la factura.
+    """Valida y normaliza los subtotales y descuentos por ítem y el descuento global.
 
-    Con `round_up=True` los subtotales de línea se redondean hacia arriba y los
-    descuentos hacia abajo para que subtotal, descuentos y total queden en
-    unidades enteras de la moneda, manteniendo la igualdad
-    ``subtotal - descuentos = total``.
+    En modo normal delega en ``InvoiceTotalsPolicy``, que trabaja en
+    micro-centavos, redondea una sola vez a nivel de totales y reparte los
+    centavos residuales entre las líneas para que la suma de líneas cuadre con
+    la cabecera.
+
+    Con `round_up=True` se reproduce el modo legado: subtotales de línea hacia
+    arriba y descuentos hacia abajo a unidades enteras de la moneda.
     """
-    rounding = InvoiceRoundingPolicy(round_up)
-    for item in create_invoice.saleItems:
-        if item.price > 0 and item.quantity > 0:
-            item.subTotal = calculate_line_amount(
-                item.price,
-                item.quantity,
-                max(item.priceUnitFactor, 1),
-            )
-        else:
-            item.subTotal = max(0, item.subTotal)
-        item.subTotal = rounding.line_subtotal(item.subTotal)
-        if item.discountType == "percentage":
-            pct = max(0, min(100, item.discountPercentage))
-            item.discountPercentage = pct
-            item.totalDiscount = ((max(0, item.subTotal) * pct) + 50) // 100
-        elif item.discountType == "amount":
-            item.discountPercentage = 0
-            item.totalDiscount = max(0, min(item.subTotal, item.totalDiscount))
-        else:
-            if item.discountPercentage > 0:
-                pct = min(100, item.discountPercentage)
-                item.discountType = "percentage"
-                item.discountPercentage = pct
-                item.totalDiscount = ((max(0, item.subTotal) * pct) + 50) // 100
-            elif item.totalDiscount > 0:
-                item.discountType = "amount"
-                item.discountPercentage = 0
-                item.totalDiscount = min(item.subTotal, item.totalDiscount)
-            else:
-                item.discountPercentage = 0
-                item.totalDiscount = 0
-        item.totalDiscount = max(0, min(item.subTotal, item.totalDiscount))
-        item.totalDiscount = rounding.line_discount(item.totalDiscount)
-        item.total = max(0, item.subTotal - item.totalDiscount)
+    line_inputs: list[InvoiceLineInput] = []
+    resolved_discounts: list[tuple[InvoiceDiscountType, int]] = []
 
-    items_net_total = sum(item.total for item in create_invoice.saleItems)
-    create_invoice.itemDiscounts = sum(
-        item.totalDiscount for item in create_invoice.saleItems
+    for index, item in enumerate(create_invoice.saleItems):
+        discount_type, discount_value = _resolve_line_discount(item)
+        resolved_discounts.append((discount_type, discount_value))
+
+        if item.price > 0 and item.quantity > 0:
+            line_price = item.price
+            line_quantity = item.quantity
+            line_price_unit_factor = item.priceUnitFactor
+        else:
+            # Fallback histórico: sin precio o cantidad válidos se conserva
+            # el subtotal recibido como monto base de la línea.
+            line_price = max(item.subTotal, 0)
+            line_quantity = 1
+            line_price_unit_factor = 1
+
+        line_inputs.append(
+            InvoiceLineInput(
+                index=index,
+                price=line_price,
+                quantity=line_quantity,
+                price_unit_factor=line_price_unit_factor,
+                discount_type=discount_type,
+                discount_value=discount_value,
+            )
+        )
+
+    totals = InvoiceTotalsPolicy.calculate(
+        InvoiceTotalsInput(
+            lines=tuple(line_inputs),
+            discount_type=create_invoice.discountType,
+            discount_value=create_invoice.discountValue,
+            round_up=round_up,
+        )
     )
 
+    for item, (discount_type, discount_value), line in zip(
+        create_invoice.saleItems,
+        resolved_discounts,
+        totals.lines,
+    ):
+        item.subTotal = line.sub_total
+        item.totalDiscount = line.total_discount
+        item.total = line.total
+
+        if discount_type == "percentage":
+            item.discountType = "percentage"
+            item.discountPercentage = discount_value
+        elif discount_type == "amount":
+            item.discountType = "amount"
+            item.discountPercentage = 0
+        else:
+            item.discountType = None
+            item.discountPercentage = 0
+
+    create_invoice.itemDiscounts = totals.item_discounts
+    create_invoice.invoiceDiscount = totals.invoice_discount
+    create_invoice.total = totals.total
+
     if create_invoice.discountType == "percentage":
-        pct = max(0, min(100, create_invoice.discountValue))
-        create_invoice.discountValue = pct
-        create_invoice.invoiceDiscount = ((max(0, items_net_total) * pct) + 50) // 100
-        create_invoice.invoiceDiscount = rounding.invoice_discount(
-            create_invoice.invoiceDiscount
-        )
+        create_invoice.discountValue = max(0, min(100, create_invoice.discountValue))
     elif create_invoice.discountType == "amount":
-        amt = max(0, min(items_net_total, create_invoice.discountValue))
-        amt = rounding.invoice_discount(amt)
-        create_invoice.discountValue = amt
-        create_invoice.invoiceDiscount = amt
+        create_invoice.discountValue = totals.invoice_discount
     else:
         create_invoice.discountType = None
         create_invoice.discountValue = 0
-        create_invoice.invoiceDiscount = 0
-
-    create_invoice.total = max(0, items_net_total - create_invoice.invoiceDiscount)
 
 
 async def process_invoice(

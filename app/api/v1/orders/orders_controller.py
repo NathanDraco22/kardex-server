@@ -10,6 +10,7 @@ from kardex.core.inventory import calculate_line_amount
 from kardex.core.order_register.order_register import OrderRegister
 from kardex.core.order_register.process_order import (
     compute_order_global_discount,
+    normalize_order_items_and_totals,
     normalize_order_totals,
 )
 from kardex.core.invoice_register.invoice_register import InvoiceRegister
@@ -125,9 +126,8 @@ class OrdersController:
         invoiced_by: UserInfo | None = None
         if invoiced_by_user_id:
             auth_user = await self.users_repo.get_user_by_id(invoiced_by_user_id)
-            resolved_name = (
-                (auth_user.username if auth_user is not None else "")
-                or (invoiced_by_username or "")
+            resolved_name = (auth_user.username if auth_user is not None else "") or (
+                invoiced_by_username or ""
             )
             if resolved_name.strip():
                 invoiced_by = UserInfo(
@@ -138,9 +138,7 @@ class OrdersController:
         settings = await self.app_settings_tool.get_current_app_settings()
         shift_policy = AppSettingsPolicy(settings).converted_order_shift_policy
         target_shift_id: str | None = (
-            ((shift_id or "").strip() or None)
-            if shift_policy.links_to_shift
-            else None
+            ((shift_id or "").strip() or None) if shift_policy.links_to_shift else None
         )
         if shift_policy.requires_open_shift and target_shift_id is None:
             raise HTTPException(
@@ -150,9 +148,7 @@ class OrdersController:
 
         effective_payment_type: PaymentType = payment_type or order.paymentType
         effective_bank_reference = (
-            (bank_reference or "").strip()
-            if effective_payment_type != "credit"
-            else ""
+            (bank_reference or "").strip() if effective_payment_type != "credit" else ""
         )
         effective_payment_detail = (
             payment_detail if effective_payment_type != "credit" else None
@@ -276,8 +272,6 @@ class OrdersController:
             or "discountType" in body.model_fields_set
             or "discountValue" in body.model_fields_set
         ):
-            items = body.saleItems if body.saleItems is not None else existing.saleItems
-            items_net_total = sum(item.total for item in items)
             raw_type = (
                 body.discountType
                 if "discountType" in body.model_fields_set
@@ -288,14 +282,22 @@ class OrdersController:
                 if "discountValue" in body.model_fields_set
                 else existing.discountValue
             )
-            resolved_type, resolved_value, invoice_discount = (
-                compute_order_global_discount(items_net_total, raw_type, raw_value)
-            )
             update_dict = body.model_dump(exclude_unset=True)
+            if body.saleItems is not None:
+                items = [item.model_copy(deep=True) for item in body.saleItems]
+                resolved_type, resolved_value, invoice_discount, total = (
+                    normalize_order_items_and_totals(items, raw_type, raw_value)
+                )
+                update_dict["saleItems"] = items
+            else:
+                items_net_total = sum(item.total for item in existing.saleItems)
+                resolved_type, resolved_value, invoice_discount, total = (
+                    compute_order_global_discount(items_net_total, raw_type, raw_value)
+                )
             update_dict["discountType"] = resolved_type
             update_dict["discountValue"] = resolved_value
             update_dict["invoiceDiscount"] = invoice_discount
-            update_dict["total"] = max(0, items_net_total - invoice_discount)
+            update_dict["total"] = total
             payload = UpdateOrder(**update_dict)
 
         if existing.status == "open":

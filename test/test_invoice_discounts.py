@@ -1,3 +1,5 @@
+import pytest
+
 from kardex.core.invoice_register.process_invoice import normalize_invoice_discounts
 from kardex.repos.v1.app_settings.models.app_setting_model import BaseAppSetting
 from kardex.repos.v1.common.models import (
@@ -17,13 +19,15 @@ def _make_sale_item(
     discount_percentage: int = 0,
     total_discount: int = 0,
     total: int | None = None,
+    price: int | None = None,
+    quantity: int = 1,
 ) -> SaleItem:
     return SaleItem(
         product=ProductItem(id="p1", name="Producto 1", unitName="UND"),
         selectedPrice=1,
-        quantity=1,
+        quantity=quantity,
         cost=500,
-        price=sub_total,
+        price=sub_total if price is None else price,
         subTotal=sub_total,
         discountType=discount_type,
         discountPercentage=discount_percentage,
@@ -74,6 +78,29 @@ def test_normalize_rounds_up_line_subtotal() -> None:
     assert item.total == 1100
     assert inv.invoiceDiscount == 0
     assert inv.total == 1100
+
+
+@pytest.mark.parametrize("round_up", [False, True])
+def test_normalize_preserves_subtotal_without_price_or_quantity(
+    round_up: bool,
+) -> None:
+    zero_price = _make_sale_item(sub_total=1000, price=0, quantity=1)
+    zero_quantity = _make_sale_item(sub_total=1000, price=100, quantity=0)
+    zero_subtotal = _make_sale_item(sub_total=0, price=0, quantity=1)
+    inv = _make_invoice([zero_price, zero_quantity, zero_subtotal])
+
+    normalize_invoice_discounts(inv, round_up=round_up)
+
+    assert zero_price.subTotal == 1000
+    assert zero_price.totalDiscount == 0
+    assert zero_price.total == 1000
+    assert zero_quantity.subTotal == 1000
+    assert zero_quantity.totalDiscount == 0
+    assert zero_quantity.total == 1000
+    assert zero_subtotal.subTotal == 0
+    assert zero_subtotal.total == 0
+    assert inv.itemDiscounts == 0
+    assert inv.total == 2000
 
 
 def test_normalize_rounds_down_item_discount_to_whole_unit() -> None:

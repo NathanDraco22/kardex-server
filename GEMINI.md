@@ -1,5 +1,24 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-11 (InvoiceTotalsPolicy backend: reparto de centavos en facturas)
+### Objetivo
+Evitar la pérdida de centavos al redondear cada línea de factura por separado. Los totales de líneas, descuentos e IVA deben cuadrar con la cabecera, manteniendo todos los importes como `int` en centavos y conservando el modo legado `roundUpInvoiceTotals`.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/core/policies/invoices/invoice_totals_policy.py`** (nuevo): policy pura con dataclasses inmutables `InvoiceLineInput`, `InvoiceTotalsInput`, `InvoiceLineResult` e `InvoiceTotalsResult`. Modo normal en micro-centavos (1 centavo = 1_000_000 micros): redondea subtotal, descuentos de línea y descuento global una sola vez, y reparte los centavos residuales por mayor remainder (desempate por menor índice). Modo legado `round_up=True`: subtotales hacia arriba y descuentos hacia abajo a unidades enteras.
+- **`core/policies/invoices/__init__.py` y `core/policies/__init__.py`**: exportadas la policy, sus dataclasses y el alias `InvoiceDiscountType`.
+- **`core/invoice_register/process_invoice.py`**: `normalize_invoice_discounts` construye el input desde cada `SaleItem`, delega en `InvoiceTotalsPolicy` y asigna `subTotal`, `totalDiscount`, `total`, `discountType`, `discountPercentage`, `itemDiscounts`, `invoiceDiscount` y `total`. Si la línea no tiene precio o cantidad válidos (`price <= 0` o `quantity <= 0`), conserva `max(item.subTotal, 0)` como monto base (fallback histórico) y le aplica los descuentos. No toca `totalCost`, `iva` ni pagos/saldos/caja; la firma pública y el flujo fiscal no cambian.
+- **`test/test_invoice_totals_policy.py`** (nuevo): casos compartidos de la especificación, invariantes y modo legado.
+- **`test/test_invoice_discounts.py`**: cubierto el fallback de subtotal cuando falta precio o cantidad.
+- **`test/test_policies_public_api.py`**: actualizado el inventario de exports públicos.
+
+### Verificación
+- `ruff check` (paquete, app y tests tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest` (facturación, pedidos, fiscal y policy): `224 passed`
+- `pytest -q` (suite completa): `935 passed, 2 failed`; los 2 fallos son de `test_discord_service.py` (username/avatar esperado "Kardex" vs configuración local "Neptuno App"), ajenos a este cambio.
+- Sin commit. Cambios locales en la rama `main`.
+
 ## Fecha: 2026-12-10 (Descuento global de factura en Cotizaciones y Órdenes)
 ### Objetivo
 Sincronizar `discountType`, `discountValue` e `invoiceDiscount` en órdenes/cotizaciones desde su creación, permitir agregar, modificar o borrar el descuento global en borradores (`PATCH /orders/{order_id}`) y propagarlo al convertir a factura (`POST /orders/make-invoice/{order_id}`).

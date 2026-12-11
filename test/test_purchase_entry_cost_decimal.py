@@ -33,17 +33,19 @@ def _make_product(price_unit_factor: int = 1) -> ProductInDb:
 def test_normalize_and_convert_cost_decimal() -> None:
     assert normalize_cost_decimal(None) is None
     assert normalize_cost_decimal(-1.5) == 0.0
-    assert normalize_cost_decimal(3.3333334) == 3.333333
-    assert normalize_cost_decimal(3.3333335) == 3.333334
-    assert cost_decimal_to_cents(3.333333) == 333
-    assert cost_decimal_to_cents(3.335) == 334
+    assert normalize_cost_decimal(333.33334) == 333.3333
+    assert normalize_cost_decimal(333.33335) == 333.3334
+    assert normalize_cost_decimal(125.55) == 125.55
+    assert cost_decimal_to_cents(333.3333) == 333
+    assert cost_decimal_to_cents(333.5) == 334
+    assert cost_decimal_to_cents(125.55) == 126
     assert cost_decimal_to_cents(-5.0) == 0
 
 
 def test_calculate_line_box_30_with_cost_decimal() -> None:
     line = PurchaseEntryPricingPolicy.calculate_line(
         cost=333,
-        cost_decimal=3.333333,
+        cost_decimal=333.3333,
         quantity=30,
         price_unit_factor=1,
     )
@@ -56,7 +58,7 @@ def test_calculate_line_box_30_with_cost_decimal() -> None:
 def test_calculate_line_10_boxes_30_with_cost_decimal() -> None:
     line = PurchaseEntryPricingPolicy.calculate_line(
         cost=333,
-        cost_decimal=3.333333,
+        cost_decimal=333.3333,
         quantity=300,
         price_unit_factor=1,
     )
@@ -76,11 +78,11 @@ def test_calculate_line_without_cost_decimal_uses_integer_cost() -> None:
 
 
 def test_calculate_line_with_price_unit_factor_discounts_and_tax() -> None:
-    # price_unit_factor=12, cost_decimal=10.000005 -> 10.000005 * 100 * 12 / 12 = 1000.0005 -> 1000
-    # Con quantity=24: 10.000005 * 100 * 24 / 12 = 2000.001 -> 2000
+    # price_unit_factor=12, cost_decimal=1000.0005 -> 1000.0005 * 12 / 12 = 1000.0005 -> 1000
+    # Con quantity=24: 1000.0005 * 24 / 12 = 2000.001 -> 2000
     line = PurchaseEntryPricingPolicy.calculate_line(
         cost=1000,
-        cost_decimal=10.000005,
+        cost_decimal=1000.0005,
         quantity=24,
         price_unit_factor=12,
         discount_type="percentage",
@@ -103,7 +105,7 @@ def test_build_and_recalculate_purchase_items_preserve_cost_decimal() -> None:
         conversionFactor=30,
         quantity=30,
         cost=0,
-        costDecimal=3.333333,
+        costDecimal=333.3333,
     )
 
     built, totals = build_purchase_items(
@@ -117,7 +119,7 @@ def test_build_and_recalculate_purchase_items_preserve_cost_decimal() -> None:
 
     assert len(built) == 1
     assert built[0].cost == 333
-    assert built[0].costDecimal == 3.333333
+    assert built[0].costDecimal == 333.3333
     assert built[0].grossSubtotal == 10000
     assert built[0].finalLineTotal == 10000
     assert totals.total == 10000
@@ -132,7 +134,7 @@ def test_build_and_recalculate_purchase_items_preserve_cost_decimal() -> None:
 
     assert len(rebuilt) == 1
     assert rebuilt[0].cost == 333
-    assert rebuilt[0].costDecimal == 3.333333
+    assert rebuilt[0].costDecimal == 333.3333
     assert rebuilt[0].grossSubtotal == 10000
     assert rebuilt[0].finalLineTotal == 10000
     assert rebuilt_totals.total == 10000

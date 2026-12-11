@@ -6,11 +6,11 @@ from typing import Literal
 PurchaseEntryDiscountType = Literal["none", "percentage", "amount"]
 
 MAX_BASIS_POINTS = 10_000
-COST_DECIMAL_PLACES = Decimal("0.000001")
+COST_DECIMAL_PLACES = Decimal("0.0001")
 
 
 def normalize_cost_decimal(value: float | None) -> float | None:
-    """Normaliza un costo unitario decimal a 6 decimales (half-up), clamp >= 0."""
+    """Normaliza un costo unitario en centavos decimales a 4 decimales (half-up), clamp >= 0."""
 
     if value is None:
         return None
@@ -26,14 +26,14 @@ def normalize_cost_decimal(value: float | None) -> float | None:
 
 
 def cost_decimal_to_cents(value: float) -> int:
-    """Convierte un costo unitario decimal a centavos enteros (half-up)."""
+    """Convierte un costo unitario en centavos decimales a centavos enteros (half-up)."""
 
     numeric = float(value)
     if not math.isfinite(numeric):
         return 0
     safe_value = max(numeric, 0.0)
     return int(
-        (Decimal(str(safe_value)) * Decimal(100)).quantize(
+        Decimal(str(safe_value)).quantize(
             Decimal("1"), rounding=ROUND_HALF_UP
         )
     )
@@ -128,10 +128,7 @@ class PurchaseEntryPricingPolicy:
             )
             gross_subtotal = int(
                 (
-                    safe_dec
-                    * Decimal(100)
-                    * Decimal(safe_quantity)
-                    / Decimal(safe_factor)
+                    safe_dec * Decimal(safe_quantity) / Decimal(safe_factor)
                 ).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             )
         else:
