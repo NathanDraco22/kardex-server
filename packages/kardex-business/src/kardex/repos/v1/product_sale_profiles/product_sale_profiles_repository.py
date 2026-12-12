@@ -36,8 +36,8 @@ class ProductSaleProfilesRepository:
 
     async def update_product_sale_profile_by_id(
         self,
-        product_id: str,
         branch_id: str,
+        product_id: str,
         product_sale_profile: UpdateProductSaleProfile,
     ) -> ProductSaleProfileInDb | None:
         product = await ProductsCollection.get_instance().fetch_product_by_id(
@@ -52,7 +52,7 @@ class ProductSaleProfilesRepository:
         update_profile_data["updatedAt"] = TimeTools.get_now_in_milliseconds()
 
         result = await self.product_sale_profiles_ds.update_product_sale_profile_by_id(
-            product_id, branch_id, update_profile_data
+            branch_id, product_id, update_profile_data
         )
 
         if result is None:
