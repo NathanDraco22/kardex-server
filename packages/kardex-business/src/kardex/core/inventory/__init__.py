@@ -13,7 +13,6 @@ from .process_reset_inventory import process_reset_inventory
 from .product_type_guard import (
     calculate_line_amount,
     ensure_inventory_products,
-    fetch_product_price_unit_factors_map,
     fetch_product_types_and_price_factors_map,
     fetch_product_types_map,
 )
@@ -29,7 +28,6 @@ __all__ = [
     "process_reset_inventory",
     "calculate_line_amount",
     "ensure_inventory_products",
-    "fetch_product_price_unit_factors_map",
     "fetch_product_types_and_price_factors_map",
     "fetch_product_types_map",
 ]

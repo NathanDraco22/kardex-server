@@ -15,7 +15,10 @@ class ExportsController:
     async def export_price_list(self, branch_id: str) -> FileResponse:
         rows = []
         async for product in self.products_repo.get_all_product_in_branch_streamed(
-            ProductFilterParams(branchId=branch_id)
+            ProductFilterParams(
+                branchId=branch_id,
+                excludeVariantParents=True,
+            )
         ):
             row = PriceListRow(
                 code=product.code,

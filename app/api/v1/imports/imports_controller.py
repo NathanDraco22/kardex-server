@@ -625,6 +625,8 @@ class ImportsController:
         by_name_brand: dict[tuple[str, str], ProductInDb] = {}
         for doc in raw_products:
             product = ProductInDb.model_validate(doc)
+            if product.isVariantParent:
+                continue
             norm_code = (product.code or "").strip().lower()
             if norm_code and norm_code not in by_code:
                 by_code[norm_code] = product
@@ -687,6 +689,15 @@ class ImportsController:
                                 f"con nombre '{name}' y marca '{brand_name}'"
                             ),
                         )
+
+                if product.isVariantParent:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Fila {row_number}: '{product.name}' es un producto padre "
+                            "de variantes y no se puede importar; usa el código de una variante."
+                        ),
+                    )
 
                 if product.id in seen_product_ids:
                     raise HTTPException(

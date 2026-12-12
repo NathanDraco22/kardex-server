@@ -4,8 +4,9 @@ from .models.product_sale_profile_model import (
     UpdateProductSaleProfile,
     ProductSaleProfileInDb,
 )
-
-from kardex.tools import TimeTools
+from kardex.core.policies.products import ProductVariantPolicy
+from kardex.services.mongo_collections.v1 import ProductsCollection
+from kardex.tools import ProductNotFound, TimeTools
 
 class ProductSaleProfilesRepository:
     _instance: "ProductSaleProfilesRepository | None" = None
@@ -39,6 +40,13 @@ class ProductSaleProfilesRepository:
         branch_id: str,
         product_sale_profile: UpdateProductSaleProfile,
     ) -> ProductSaleProfileInDb | None:
+        product = await ProductsCollection.get_instance().fetch_product_by_id(
+            product_id
+        )
+        if product is None:
+            raise ProductNotFound("Product not found", product_id=product_id)
+        ProductVariantPolicy.ensure_not_variant_parent(product)
+
         update_profile_data = product_sale_profile.model_dump(exclude_unset=True)
 
         update_profile_data["updatedAt"] = TimeTools.get_now_in_milliseconds()

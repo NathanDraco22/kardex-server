@@ -2,6 +2,7 @@ from .data.product_accounts_datasource import ProductAccountsDataSource
 from .models.product_account_model import (
     ProductAccountInDb,
 )
+from kardex.core.policies.products import ProductVariantPolicy
 from kardex.kardex_config import KardexConfig
 from kardex.services.mongo_collections.v1 import ProductsCollection
 from kardex.tools import DirectStockAdjustmentBlocked, InvalidOperation
@@ -45,14 +46,17 @@ class ProductAccountsRepository:
     async def update_product_account_stock_and_cost(
         self, product_id: str, branch_id: str, **kwargs
     ) -> ProductAccountInDb | None:
+        product = await ProductsCollection.get_instance().fetch_product_by_id(
+            product_id
+        )
+        if product is not None:
+            ProductVariantPolicy.ensure_not_variant_parent(product)
+
         if KardexConfig().followTransaction:
             if "currentStock" in kwargs:
                 raise DirectStockAdjustmentBlocked(
                     "Direct stock updates are not allowed when followTransaction is active."
                 )
-            product = await ProductsCollection.get_instance().fetch_product_by_id(
-                product_id
-            )
             if product is None or product.get("productType", "item") == "item":
                 raise DirectStockAdjustmentBlocked(
                     "Direct stock updates are not allowed when followTransaction is active."
@@ -77,10 +81,12 @@ class ProductAccountsRepository:
         product = await ProductsCollection.get_instance().fetch_product_by_id(
             product_id
         )
-        if product is not None and product.get("productType", "item") != "item":
-            raise InvalidOperation(
-                "Los servicios y productos no inventariables no manejan existencias."
-            )
+        if product is not None:
+            ProductVariantPolicy.ensure_not_variant_parent(product)
+            if product.get("productType", "item") != "item":
+                raise InvalidOperation(
+                    "Los servicios y productos no inventariables no manejan existencias."
+                )
         result = await self.product_accounts_ds.add_product_account_stock(
             product_id, branch_id, **kwargs
         )
@@ -98,10 +104,12 @@ class ProductAccountsRepository:
         product = await ProductsCollection.get_instance().fetch_product_by_id(
             product_id
         )
-        if product is not None and product.get("productType", "item") != "item":
-            raise InvalidOperation(
-                "Los servicios y productos no inventariables no manejan existencias."
-            )
+        if product is not None:
+            ProductVariantPolicy.ensure_not_variant_parent(product)
+            if product.get("productType", "item") != "item":
+                raise InvalidOperation(
+                    "Los servicios y productos no inventariables no manejan existencias."
+                )
         result = await self.product_accounts_ds.substract_product_account_stock(
             product_id, branch_id, **kwargs
         )

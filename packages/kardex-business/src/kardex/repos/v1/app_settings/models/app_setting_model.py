@@ -1,11 +1,76 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from kardex.repos.v1.common.models.fiscal_models import FiscalCountry, FiscalRegime
 
 CurrencyCode = Literal["NIO", "USD", "HNL", "GTQ", "CRC", "COP", "MXN", "EUR"]
 ProductFeatureScope = Literal["none", "all", "some"]
+
+
+class VariantAttributeDefinition(BaseModel):
+    """Atributo sugerido para construir variantes de producto.
+
+    Los valores son solo sugerencias de UI: cada variante guarda su propio
+    texto en `Product.variantAttributes`, por lo que editar o eliminar estos
+    presets nunca altera productos ya creados.
+    """
+
+    name: str = Field(min_length=1, max_length=32)
+    values: list[str] = Field(default_factory=list)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _normalize_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip()
+            if not normalized:
+                raise ValueError("El nombre del atributo de variante no puede estar vacío")
+            return normalized
+        return value
+
+    @field_validator("values", mode="before")
+    @classmethod
+    def _normalize_values(cls, value: object) -> object:
+        if value is None:
+            return []
+        if not isinstance(value, (list, tuple)):
+            return value
+
+        normalized_values: list[str] = []
+        seen: set[str] = set()
+        for raw_value in value:
+            if not isinstance(raw_value, str):
+                raise ValueError(
+                    "Los valores de un atributo de variante deben ser texto"
+                )
+            normalized = raw_value.strip()
+            if not normalized:
+                raise ValueError(
+                    "Los valores de un atributo de variante no pueden estar vacíos"
+                )
+            key = normalized.casefold()
+            if key in seen:
+                raise ValueError(
+                    f"El valor '{normalized}' está duplicado en el atributo de variante"
+                )
+            seen.add(key)
+            normalized_values.append(normalized)
+        return normalized_values
+
+
+def _validate_unique_variant_attributes(
+    attributes: list[VariantAttributeDefinition],
+) -> list[VariantAttributeDefinition]:
+    seen: set[str] = set()
+    for attribute in attributes:
+        key = attribute.name.casefold()
+        if key in seen:
+            raise ValueError(
+                f"El atributo de variante '{attribute.name}' está duplicado"
+            )
+        seen.add(key)
+    return attributes
 
 
 class PurchaseEntrySettings(BaseModel):
@@ -111,6 +176,10 @@ class BaseAppSetting(BaseModel):
     useClientPreferredPrices: bool = True
     usePriceConditions: bool = False
     useExtraPrices: bool = False
+    useProductVariants: bool = False
+    variantAttributes: list[VariantAttributeDefinition] = Field(
+        default_factory=list
+    )
     useProductName2: bool = False
     productName2Label: str = Field(
         default="Nombre 2", min_length=1, max_length=16
@@ -128,6 +197,13 @@ class BaseAppSetting(BaseModel):
         default_factory=PurchaseEntrySettings
     )
     fiscal: FiscalSettings = Field(default_factory=FiscalSettings)
+
+    @field_validator("variantAttributes")
+    @classmethod
+    def _validate_variant_attributes(
+        cls, value: list[VariantAttributeDefinition]
+    ) -> list[VariantAttributeDefinition]:
+        return _validate_unique_variant_attributes(value)
 
 
 class CreateAppSetting(BaseAppSetting):
@@ -171,6 +247,8 @@ class UpdateAppSetting(BaseModel):
     useClientPreferredPrices: bool | None = None
     usePriceConditions: bool | None = None
     useExtraPrices: bool | None = None
+    useProductVariants: bool | None = None
+    variantAttributes: list[VariantAttributeDefinition] | None = None
     useProductName2: bool | None = None
     productName2Label: str | None = Field(
         default=None, min_length=1, max_length=16
@@ -184,6 +262,15 @@ class UpdateAppSetting(BaseModel):
     saleUniqueIdLabel: str | None = Field(default=None, min_length=1, max_length=32)
     purchaseEntries: UpdatePurchaseEntrySettings | None = None
     fiscal: UpdateFiscalSettings | None = None
+
+    @field_validator("variantAttributes")
+    @classmethod
+    def _validate_variant_attributes(
+        cls, value: list[VariantAttributeDefinition] | None
+    ) -> list[VariantAttributeDefinition] | None:
+        if value is None:
+            return None
+        return _validate_unique_variant_attributes(value)
 
 
 class AppSettingInDb(BaseAppSetting):

@@ -7,6 +7,7 @@ from kardex.core.policies.fiscal import FiscalPolicy
 from kardex.repos.v1.app_settings.models.app_setting_model import (
     FiscalSettings,
     PurchaseEntrySettings,
+    VariantAttributeDefinition,
 )
 
 if TYPE_CHECKING:
@@ -111,3 +112,17 @@ class AppSettingsPolicy:
     def use_fiscal(self) -> bool:
         """Indica si la facturación fiscal está habilitada."""
         return self.fiscal_policy.is_fiscal_enabled
+
+    @property
+    def use_product_variants(self) -> bool:
+        """Indica si la funcionalidad de variantes de producto está habilitada."""
+        if self._settings is None:
+            return False
+        return self._settings.useProductVariants
+
+    @property
+    def variant_attributes(self) -> list[VariantAttributeDefinition]:
+        """Atributos sugeridos para construir variantes de producto."""
+        if self._settings is None:
+            return []
+        return self._settings.variantAttributes

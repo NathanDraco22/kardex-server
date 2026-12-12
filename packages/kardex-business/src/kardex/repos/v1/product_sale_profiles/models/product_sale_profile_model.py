@@ -1,6 +1,15 @@
 from pydantic import BaseModel, Field
 from kardex.repos.v1.common.models.sale_item import ProductType
 
+PROFILE_PRICE_KEYS = (
+    "salePrice",
+    "salePrice2",
+    "salePrice3",
+    "salePrice4",
+    "salePrice5",
+    "salePrice6",
+)
+
 
 class InventoryProduct(BaseModel):
     id: str

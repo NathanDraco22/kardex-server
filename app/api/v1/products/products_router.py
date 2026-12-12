@@ -1,7 +1,10 @@
 from fastapi import APIRouter, Depends
 from kardex.repos.v1.products import (
+    AddVariantsToParentRequest,
+    BulkUpdateVariantPricesRequest,
     CreateProduct,
     CreateProductWithData,
+    CreateProductWithVariantsRequest,
     UpdateProduct,
     ProductInDb,
     ProductInDbInBranch,
@@ -27,6 +30,13 @@ async def create_producto_with_data(
     body: CreateProductWithData,
 ) -> ProductInDbInBranch:
     return await products_controller.create_product_with_data(body)
+
+
+@products_router.post("/with-variants")
+async def create_product_with_variants(
+    body: CreateProductWithVariantsRequest,
+) -> ProductInDbInBranch:
+    return await products_controller.create_product_with_variants(body)
 
 
 @products_router.get("")
@@ -58,6 +68,10 @@ async def search_product_by_text(
         branch_id=query_params.branchId,
         product_type=query_params.productType,
         only_inventory=query_params.onlyInventory,
+        only_root_products=query_params.onlyRootProducts,
+        exclude_variant_parents=query_params.excludeVariantParents,
+        parent_id=query_params.parentId,
+        include_children=query_params.includeChildren,
     )
 
 
@@ -72,6 +86,20 @@ async def search_product_in_branch(
         text_query,
         product_type=query_params.productType,
         only_inventory=query_params.onlyInventory,
+        only_root_products=query_params.onlyRootProducts,
+        exclude_variant_parents=query_params.excludeVariantParents,
+        parent_id=query_params.parentId,
+        include_children=query_params.includeChildren,
+    )
+
+
+@products_router.get("/branch/{branch_id}/by-code/{code}")
+async def get_product_in_branch_by_exact_code(
+    branch_id: str,
+    code: str,
+) -> ProductInDbInBranch:
+    return await products_controller.get_product_in_branch_by_exact_code(
+        branch_id, code
     )
 
 
@@ -96,9 +124,39 @@ async def get_all_products_in_branch(
 
 @products_router.get("/{product_id}/branch/{branch_id}")
 async def get_product_in_branch_by_id(
-    product_id: str, branch_id: str
+    product_id: str,
+    branch_id: str,
+    includeChildren: bool = False,
 ) -> ProductInDbInBranch:
-    return await products_controller.get_product_in_branch_by_id(product_id, branch_id)
+    return await products_controller.get_product_in_branch_by_id(
+        product_id, branch_id, includeChildren
+    )
+
+
+# Las rutas de variantes se declaran después de las rutas estáticas para que
+# `GET /products/search/variants` no sea capturado como `/{parent_id}/variants`.
+@products_router.get("/{parent_id}/variants")
+async def get_product_variants(
+    parent_id: str,
+    branchId: str | None = None,
+) -> ListResponse[ProductInDbInBranch]:
+    return await products_controller.get_product_variants(parent_id, branchId)
+
+
+@products_router.post("/{parent_id}/variants")
+async def add_variants_to_parent(
+    parent_id: str,
+    body: AddVariantsToParentRequest,
+) -> ProductInDbInBranch:
+    return await products_controller.add_variants_to_parent(parent_id, body)
+
+
+@products_router.patch("/{parent_id}/variants/bulk-prices")
+async def bulk_update_variant_prices(
+    parent_id: str,
+    body: BulkUpdateVariantPricesRequest,
+) -> ListResponse[ProductInDbInBranch]:
+    return await products_controller.bulk_update_variant_prices(parent_id, body)
 
 
 @products_router.patch("/{product_id}")

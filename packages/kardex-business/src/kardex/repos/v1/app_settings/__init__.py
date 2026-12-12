@@ -7,6 +7,7 @@ from .models.app_setting_model import (
     UpdateAppSetting,
     UpdatePriceLabelsSettings,
     UpdatePurchaseEntrySettings,
+    VariantAttributeDefinition,
     AppSettingInDb,
 )
 from .app_settings_repository import AppSettingsRepository
@@ -20,6 +21,7 @@ __all__ = [
     "UpdateAppSetting",
     "UpdatePriceLabelsSettings",
     "UpdatePurchaseEntrySettings",
+    "VariantAttributeDefinition",
     "AppSettingInDb",
     "AppSettingsRepository",
 ]

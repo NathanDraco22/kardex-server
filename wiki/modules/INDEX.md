@@ -64,7 +64,7 @@ real de `services/mongo_collections/v1/`.
 
 | Módulo | Prefix | Repo | Colección | Proceso | Guard | Doc |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `products` | `/products` | `products` | `Products` | `product_register` / `lite/core/product_register` | ⚠ | — |
+| `products` | `/products` | `products` | `Products` | `product_register` / `lite/core/product_register` | ⚠ | [product_variants.md](./product_variants.md) |
 | `inventories` | `/inventories` | `inventories` | `ProductAccounts` | `inventory` | JWT | — |
 | `entry_docs` | `/entry-docs` | `entry_docs` | `EntryDocs` | `product_ledger` | JWT | — |
 | `purchase_entries` | `/purchase-entries` | `purchase_entries` | `PurchaseEntries` | `purchase_entry_register` | JWT | [purchase_entries.md](./purchase_entries.md) |
@@ -86,6 +86,7 @@ real de `services/mongo_collections/v1/`.
 - `POST /entry-docs` genera logs de vencimiento cuando el ítem trae `expirationDate`.
 - `POST /purchase-entries` (queda en `pending`), `PATCH`/`DELETE`/`POST /cancel` solo en `pending`, `POST /purchase-entries/{id}/approve` ejecuta la transacción de inventario/gasto.
 - `GET /products/branch/{branch_id}`, `GET /products/branch/{branch_id}/search/{texto}`, `PATCH /products/{id}`.
+- Variantes: `POST /products/with-variants`, `GET /products/{parent_id}/variants`, `POST /products/{parent_id}/variants`, `PATCH /products/{parent_id}/variants/bulk-prices`, `GET /products/branch/{branch_id}/by-code/{code}`. Detalle en [`product_variants.md`](./product_variants.md).
 - `GET /inventories?branchId=...`, `POST /inventories/reset-stock`.
 - `POST /adjustment-requests`, `POST /adjustment-requests/{id}/approve`, `POST /adjustment-requests/{id}/cancel`.
 - `POST /transfers`, `POST /transfers/{id}/receive`, `POST /transfers/{id}/cancel`.
@@ -210,12 +211,13 @@ real de `services/mongo_collections/v1/`.
 
 ## 6. Módulos sin documentación dedicada
 
-Solo estos 4 tienen documento propio en `wiki/modules/`:
+Estos módulos tienen documento propio en `wiki/modules/`:
 
 - [`app_settings.md`](./app_settings.md)
 - [`unit_scales.md`](./unit_scales.md)
 - [`credit_notes.md`](./credit_notes.md)
 - [`composite.md`](./composite.md)
+- [`product_variants.md`](./product_variants.md)
 
 Los otros **46** se cubren por ahora con este índice. Prioridad sugerida para futuras fichas (por impacto y complejidad):
 
