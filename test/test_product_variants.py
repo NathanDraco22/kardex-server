@@ -1498,47 +1498,18 @@ def test_normalize_code_fields_and_product_extra_keys():
 
 
 @pytest.mark.asyncio
-async def test_fetch_existing_product_codes_checks_keys_and_legacy_values():
-    fake = MagicMock()
-    fake.find = MagicMock(
-        return_value=_FakeCursor(
-            [
-                {
-                    "code": "caf-001",
-                    "altCode": "750abc",
-                    "codeKey": "CAF-001",
-                    "altCodeKey": "750ABC",
-                }
-            ]
-        )
-    )
-    collection = _collection_with_fake(fake)
-
-    existing = await collection.fetch_existing_product_codes(
-        codes=["caf-001"], include_alt_codes=True
-    )
-
-    assert {"caf-001", "750abc", "CAF-001", "750ABC"} <= existing
-    query = str(fake.find.call_args.args[0])
-    assert "codeKey" in query
-    assert "altCodeKey" in query
-    assert "$regex" in query
-    assert "$options" in query
-
-
-@pytest.mark.asyncio
 async def test_duplicate_key_error_maps_to_invalid_operation():
     fake = MagicMock()
     fake.insert_one = AsyncMock(
         side_effect=DuplicateKeyError(
             "duplicate",
             11000,
-            {"keyValue": {"codeKey": "CAF-001"}},
+            {"keyValue": {"id": "p1"}},
         )
     )
     collection = _collection_with_fake(fake)
 
-    with pytest.raises(InvalidOperation, match="CAF-001"):
+    with pytest.raises(InvalidOperation, match="identificador p1"):
         await collection.create_product(
             {"id": "p1", "name": "Café", "code": "caf-001"}
         )

@@ -123,15 +123,6 @@ def _validate_request_identifiers(
         seen.add(normalized)
 
 
-async def _ensure_parent_code_available(
-    products_col: ProductsCollection,
-    code: str,
-    alt_code: str = "",
-    session: Any = None,
-) -> None:
-    _ = (products_col, code, alt_code, session)
-
-
 async def _resolve_child_codes(
     products_col: ProductsCollection,
     parent_code: str,
@@ -444,12 +435,6 @@ async def process_create_product_with_variants(
             if not parent.code.strip():
                 parent.code = await CounterManager().next_product_number(session)
             parent.code = _normalize_code(parent.code)
-            await _ensure_parent_code_available(
-                products_col,
-                parent.code,
-                alt_code=parent.altCode,
-                session=session,
-            )
 
             child_codes = await _resolve_child_codes(
                 products_col=products_col,

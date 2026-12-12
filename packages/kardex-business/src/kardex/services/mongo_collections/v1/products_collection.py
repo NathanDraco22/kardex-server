@@ -130,8 +130,10 @@ class ProductsCollection(BaseMongoCollection):
                 key_value = write_errors[0].get("keyValue") or {}
         value = next(iter(key_value.values()), None)
         if value:
-            return InvalidOperation(f"El código {value} ya está en uso.")
-        return InvalidOperation("El código o altCode ya está en uso.")
+            return InvalidOperation(
+                f"Ya existe un producto con el identificador {value}."
+            )
+        return InvalidOperation("Ya existe un producto con ese identificador.")
 
     @staticmethod
     def _is_duplicate_bulk_error(error: BulkWriteError) -> bool:
@@ -934,106 +936,6 @@ class ProductsCollection(BaseMongoCollection):
                 }
             },
         )
-
-    async def fetch_existing_product_codes(
-        self,
-        codes: list[str] | None = None,
-        code_prefixes: list[str] | None = None,
-        session: Any = None,
-        include_alt_codes: bool = False,
-    ) -> set[str]:
-        """Retorna identificadores usados, incluyendo claves normalizadas y legacy."""
-        legacy_fields = ("code", "altCode") if include_alt_codes else ("code",)
-        key_fields = (
-            ("codeKey", "altCodeKey")
-            if include_alt_codes
-            else ("codeKey",)
-        )
-
-        unique_codes = list(
-            dict.fromkeys(
-                code.strip().upper()
-                for code in (codes or [])
-                if code and code.strip()
-            )
-        )
-        unique_prefixes = list(
-            dict.fromkeys(
-                prefix.strip().upper()
-                for prefix in (code_prefixes or [])
-                if prefix and prefix.strip()
-            )
-        )
-        if not unique_codes and not unique_prefixes:
-            return set()
-
-        or_conditions: list[dict[str, Any]] = []
-        if unique_codes:
-            or_conditions.extend(
-                {key_field: {"$in": unique_codes}} for key_field in key_fields
-            )
-            exact_pattern = "|".join(
-                re.escape(code) for code in unique_codes
-            )
-            or_conditions.extend(
-                {
-                    field: {
-                        "$regex": f"^(?:{exact_pattern})$",
-                        "$options": "i",
-                    }
-                }
-                for field in legacy_fields
-            )
-        if unique_prefixes:
-            prefix_pattern = "|".join(
-                re.escape(prefix) for prefix in unique_prefixes
-            )
-            or_conditions.extend(
-                {
-                    key_field: {
-                        "$regex": f"^(?:{prefix_pattern})",
-                        "$options": "i",
-                    }
-                }
-                for key_field in key_fields
-            )
-            or_conditions.extend(
-                {
-                    field: {
-                        "$regex": f"^(?:{prefix_pattern})",
-                        "$options": "i",
-                    }
-                }
-                for field in legacy_fields
-            )
-
-        collection = self._collection
-        cursor = collection.find(
-            {
-                "isDeleted": False,
-                "$or": or_conditions,
-            },
-            {
-                "code": 1,
-                "altCode": 1,
-                "codeKey": 1,
-                "altCodeKey": 1,
-            },
-            session=session,
-        )
-        result = await cursor.to_list(length=None)
-        await cursor.close()
-
-        existing: set[str] = set()
-        for document in result:
-            for field in (*legacy_fields, *key_fields):
-                raw_value = document.get(field)
-                if raw_value is None:
-                    continue
-                value = str(raw_value).strip()
-                if value:
-                    existing.add(value)
-        return existing
 
     async def bulk_update_products_by_id(
         self,
