@@ -1246,7 +1246,10 @@ async def test_add_variants_requires_branch_when_copying_prices():
 
 
 def test_variant_routes_do_not_shadow_search_variants():
+    from app_middleware import auth_middleware
+
     app = FastAPI()
+    app.dependency_overrides[auth_middleware] = lambda: None
     app.include_router(products_router, prefix="/products")
     client = TestClient(app)
 

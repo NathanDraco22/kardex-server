@@ -13,6 +13,7 @@ import pytest
 
 from kardex.core.policies import BranchPolicy
 from kardex.core.policies.branches import branch_policy as policy_module
+from kardex.kardex_config import KardexContext, kardexCtx
 from kardex.repos.v1.branches import (
     BranchesRepository,
     CreateBranch,
@@ -20,6 +21,15 @@ from kardex.repos.v1.branches import (
 )
 from kardex.repos.v1.branches.data.branches_datasource import BranchesDataSource
 from kardex.tools import BranchOperationForbidden, EtagTool
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    token = kardexCtx.set(KardexContext(businessNickname="test_tenant"))
+    try:
+        yield
+    finally:
+        kardexCtx.reset(token)
 
 
 def test_root_can_create_branch() -> None:
