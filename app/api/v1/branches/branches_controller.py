@@ -15,8 +15,12 @@ class BranchesController:
     def __init__(self, branches_repo: BranchesRepository) -> None:
         self.branches_repo = branches_repo
 
-    async def create_branch(self, body: CreateBranch) -> BranchInDb:
-        res = await self.branches_repo.create_branch(body)
+    async def create_branch(
+        self, body: CreateBranch, *, auth_user_id: str | None = None
+    ) -> BranchInDb:
+        res = await self.branches_repo.create_branch(
+            body, auth_user_id=auth_user_id
+        )
         await BranchesTool().refresh_current_branches()
         return res
 
@@ -37,9 +41,15 @@ class BranchesController:
         return branch
 
     async def update_branch_by_id(
-        self, branch_id: str, body: UpdateBranch
+        self,
+        branch_id: str,
+        body: UpdateBranch,
+        *,
+        auth_user_id: str | None = None,
     ) -> BranchInDb:
-        updated_branch = await self.branches_repo.update_branch_by_id(branch_id, body)
+        updated_branch = await self.branches_repo.update_branch_by_id(
+            branch_id, body, auth_user_id=auth_user_id
+        )
         if updated_branch is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

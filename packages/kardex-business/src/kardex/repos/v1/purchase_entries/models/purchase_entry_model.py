@@ -26,6 +26,7 @@ class PurchaseEntryItem(BaseModel):
     bonusQuantity: int = Field(default=0, ge=0)
     totalQuantity: int = 0
     cost: int = Field(ge=0)
+    costDecimal: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     discountType: PurchaseDiscountType = "none"
     discountValue: int = Field(default=0, ge=0)
     grossSubtotal: int = 0
@@ -49,6 +50,7 @@ class CreatePurchaseEntryItem(BaseModel):
     quantity: int = Field(gt=0)
     bonusQuantity: int = Field(default=0, ge=0)
     cost: int = Field(ge=0)
+    costDecimal: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     discountType: PurchaseDiscountType = "none"
     discountValue: int = Field(default=0, ge=0)
     applyTax: bool = False

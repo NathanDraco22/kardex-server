@@ -1,5 +1,6 @@
 from typing import Literal
 from kardex.repos.v1.common.models import (
+    DiscountType,
     SaleItem,
     PaymentType,
     ClientInfo,
@@ -27,6 +28,9 @@ class BaseOrder(BaseModel):
     amountPaid: int = 0
     status: OrderStatus
     paymentType: PaymentType
+    discountType: DiscountType | None = None
+    discountValue: int = 0
+    invoiceDiscount: int = 0
     totalCost: int
     total: int
     createdBy: UserInfo
@@ -45,6 +49,9 @@ class UpdateOrder(BaseModel):
     amountPaid: int | None = None
     status: OrderStatus | None = None
     paymentType: PaymentType | None = None
+    discountType: DiscountType | None = None
+    discountValue: int | None = None
+    invoiceDiscount: int | None = None
     totalCost: int | None = None
     total: int | None = None
 

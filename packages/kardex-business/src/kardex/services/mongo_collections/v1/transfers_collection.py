@@ -24,8 +24,10 @@ class TransfersCollection(BaseMongoCollection):
 
         offset = raw_params.pop("offset", 0)
         limit = raw_params.pop("limit", 50)
-
+        branch_id = raw_params.pop("branchId", None)
         query = raw_params
+        if branch_id and "origin" not in query and "destination" not in query:
+            query["$or"] = [{"origin": branch_id}, {"destination": branch_id}]
 
         cursor = collection.find(query).sort("createdAt", -1).skip(offset).limit(limit)
 
@@ -108,6 +110,22 @@ class TransfersCollection(BaseMongoCollection):
                         ("createdAt", -1),  # Orden (Sort)
                     ],
                     name="destination_date_index",
+                ),
+                IndexModel(
+                    [
+                        ("origin", 1),
+                        ("status", 1),
+                        ("createdAt", -1),
+                    ],
+                    name="origin_status_date_index",
+                ),
+                IndexModel(
+                    [
+                        ("destination", 1),
+                        ("status", 1),
+                        ("createdAt", -1),
+                    ],
+                    name="destination_status_date_index",
                 ),
                 IndexModel([("createdAt", -1)], name="global_date_index"),
             ]

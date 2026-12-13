@@ -3,6 +3,7 @@ import random
 from .model.branch_product_import import BranchProductImport
 from .model.product_import import ProductImport
 
+from kardex.core.policies.products import ProductVariantPolicy
 from kardex.kardex_config import KardexConfig
 from kardex.tools import UuidTool, TimeTools
 from kardex.tools.search_tools import generate_prefixes
@@ -304,6 +305,7 @@ async def process_branch_inventory_import(
 
     for item in items:
         product = item.product
+        ProductVariantPolicy.ensure_not_variant_parent(product)
         target_accounts.append(
             ProductAccountInDb(
                 productId=product.id,

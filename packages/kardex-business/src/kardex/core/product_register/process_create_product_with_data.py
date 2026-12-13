@@ -173,6 +173,7 @@ async def process_create_product_with_data(
                     id=UuidTool.generate_uuid(),
                     documentId="0000",
                     docNumber="0000",
+                    hasDocument=False,
                     type="entry",
                     subtype="adjustment",
                     productId=new_product_id,

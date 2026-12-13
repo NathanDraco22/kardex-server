@@ -5,6 +5,7 @@ from kardex.tools import NotModified
 from kardex.tools.kardex_exceptions import (
     InsufficientBalanceError,
     BranchNotFound,
+    BranchOperationForbidden,
     DocumentAlreadyExists,
     ProductNotFound,
     ClientNotFound,
@@ -79,6 +80,7 @@ _exception_handlers = {
     NotModified: not_modified_handler,
     InsufficientBalanceError: handle_insufficient_balance,
     BranchNotFound: handle_branch_not_found,
+    BranchOperationForbidden: handle_forbidden,
     DocumentAlreadyExists: handle_document_exists,
     ProductNotFound: handle_not_found,
     ClientNotFound: handle_not_found,

@@ -85,6 +85,20 @@ class OrdersRepository:
 
         return OrderInDb.model_validate(result)
 
+    async def update_order_discount_by_id(
+        self, order_id: str, order: UpdateOrder
+    ) -> OrderInDb | None:
+        update_order_data = order.model_dump(exclude_unset=True)
+        update_order_data["updatedAt"] = TimeTools.get_now_in_milliseconds()
+
+        result = await self.orders_ds.update_order_discount_by_id(
+            order_id,
+            update_order_data,
+        )
+        if result is None:
+            return None
+        return OrderInDb.model_validate(result)
+
     async def delete_order_draft_by_id(self, order_id: str) -> OrderInDb | None:
         result = await self.orders_ds.delete_order_draft_by_id(order_id)
 

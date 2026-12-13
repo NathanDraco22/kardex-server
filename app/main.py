@@ -22,7 +22,7 @@ if current_mode == "PROD":
 
 
 app = FastAPI(
-    title="Ledger Server",
+    title="Neptuno Server",
     openapi_url=open_api_url,
     lifespan=lifespan,
 )

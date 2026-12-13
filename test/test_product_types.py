@@ -1058,3 +1058,24 @@ async def test_create_product_with_data_requires_existing_branch():
 
         with pytest.raises(BranchNotFound):
             await process_create_product_with_data(body)
+
+
+def test_product_transaction_has_document_defaults_true():
+    from kardex.repos.v1.product_transactions import ProductTransactionInDb
+
+    tx = ProductTransactionInDb.model_validate(
+        {
+            "id": "tx-1",
+            "documentId": "doc-1",
+            "docNumber": "0001",
+            "type": "entry",
+            "subtype": "adjustment",
+            "productId": "p1",
+            "branchId": "b1",
+            "quantity": 5,
+            "averageCost": 100,
+            "resultStock": 5,
+            "createdAt": 1700000000000,
+        }
+    )
+    assert tx.hasDocument is True

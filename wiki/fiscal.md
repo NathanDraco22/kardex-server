@@ -203,6 +203,8 @@ En `AppSettingsPolicy`, cuando `use_fiscal` es `True`, `round_up_invoice_totals`
         return self._settings.roundUpInvoiceTotals
 ```
 
+Este bloqueo desactiva únicamente el **modo legado** de redondeo hacia unidades enteras. La normalización normal de `InvoiceTotalsPolicy` sigue ejecutándose en micro-centavos para que líneas y cabecera cuadren; el IVA se calcula después en el proveedor fiscal sobre los subtotales ya normalizados. Ver [`invoice_totals_policy.md`](./invoice_totals_policy.md).
+
 ### 4.3. `FiscalInvoiceTemplatePolicy`
 
 Resuelve qué plantilla de impresión/representación corresponde a una factura (`InvoiceTemplateDecision`):

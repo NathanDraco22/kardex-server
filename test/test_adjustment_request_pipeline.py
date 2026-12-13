@@ -9,6 +9,7 @@ from kardex.core.adjustment_requests.pipeline import (
 )
 from kardex.core.adjustment_requests.pipeline.steps import (
     BuildResultStep,
+    LoadProductsStep,
     SplitItemsStep,
     ValidateRequestStep,
 )
@@ -18,6 +19,7 @@ from kardex.repos.v1.adjustment_requests import (
     AdjustmentRequestStatus,
 )
 from kardex.repos.v1.common.models import UserInfo
+from kardex.repos.v1.products import ProductInDb
 from kardex.tools import InvalidOperation
 
 CREATOR = UserInfo(id="user-1", name="Creator")
@@ -188,3 +190,27 @@ async def test_build_result_step_sets_pipeline_result():
     assert context.result.request.id == context.request.id
     assert context.result.adjust_entry is None
     assert context.result.adjust_exit is None
+
+
+@pytest.mark.asyncio
+async def test_load_products_step_rejects_variant_parent():
+    from unittest.mock import AsyncMock, MagicMock
+
+    context = _make_context(_make_request(differences=(5,)))
+    await SplitItemsStep().execute(context)
+
+    parent = ProductInDb(
+        id="product-0",
+        name="Camisa Polo",
+        unitName="Unidad",
+        tags=[],
+        createdAt=1,
+        productType="item",
+        isVariantParent=True,
+        variantAxes=["Talla"],
+    )
+    products_repo = MagicMock()
+    products_repo.get_product_by_ids = AsyncMock(return_value=[parent])
+
+    with pytest.raises(InvalidOperation, match="producto padre"):
+        await LoadProductsStep(products_repo).execute(context)

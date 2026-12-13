@@ -233,6 +233,24 @@ class OrdersCollection(BaseMongoCollection):
 
         return result
 
+    async def update_order_discount_by_id(
+        self,
+        order_id: str,
+        order: dict,
+    ) -> dict[str, Any] | None:
+        collection = self._collection
+
+        result = await collection.find_one_and_update(
+            {
+                "id": order_id,
+                "status": {"$in": ["draft", "open"]},
+            },
+            {"$set": order},
+            return_document=ReturnDocument.AFTER,
+        )
+
+        return result
+
     async def update_order_by_doc_number(
         self,
         doc_number: str,

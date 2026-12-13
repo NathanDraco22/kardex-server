@@ -15,7 +15,7 @@ async def preview_import(
     type: str = Query(
         ...,
         description=(
-            "Tipo de importación: initialInventory, inventory, branchInventory, clients, suppliers, accountsPayable"
+            "Tipo de importación: initialInventory, inventory, branchInventory, clients, suppliers, accountsPayable, jsonInventory"
         ),
     ),
     x_branch: str | None = Header(default=None, alias="X-Branch"),
@@ -71,3 +71,11 @@ async def create_accounts_payable_import(
     file: UploadFile = File(...),
 ) -> ImportResponse:
     return await imports_controller.create_accounts_payable_import(branch_id, file)
+
+
+@imports_router.post("/json-inventory", response_model=ImportResponse)
+async def create_json_inventory_import(
+    branch_id: str = Depends(get_branch_id),
+    file: UploadFile = File(...),
+) -> ImportResponse:
+    return await imports_controller.create_json_inventory_import(branch_id, file)

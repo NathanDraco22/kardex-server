@@ -1,5 +1,92 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-13 (Variantes de Producto: ajustes de seguridad pre-despliegue y fix de `product_sale_profiles`)
+
+### Objetivo
+Mitigar riesgos operativos sobre datos legacy antes de subir la rama `main` de `kardex-server` con `useProductVariants=false` y corregir el `404 Product not found` al actualizar precios en `product_sale_profiles`.
+
+### Resumen Técnico
+- **`products_collection.py`:** reemplazados `UniqueCodeKey` y `UniqueAltCodeKey` por índices parciales no únicos (`CodeKeyIndex`, `AltCodeKeyIndex`); restaurado el `$unwind` estricto de `account` y `saleProfile` en `_branch_account_and_profile_stages` moviendo `$skip`/`$limit` después de los lookups; eliminados `fetch_existing_product_codes` (código muerto) y actualizado el mensaje de `_duplicate_code_operation`.
+- **`process_create_product_with_variants.py`:** eliminada la validación global contra legacy (`_ensure_parent_code_available`), manteniendo únicamente la unicidad de `code` dentro del mismo padre/solicitud.
+- **`product_sale_profiles_repository.py`:** corregido el orden de parámetros en `update_product_sale_profile_by_id(branch_id, product_id, ...)` que antes recibía `(product_id, branch_id)` invertidos y consultaba `fetch_product_by_id` con el `branch_id`.
+- **`test/test_product_variants.py` y `wiki/modules/product_variants.md`:** actualizados acorde a los índices no únicos y al `$unwind` estricto.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_product_variants.py test/test_imports_branch_inventory.py test/test_adjustment_request_pipeline.py -q`: `79 passed`
+
+## Fecha: 2026-12-11 (BranchPolicy: solo root crea sucursales y cambia isCommerce)
+
+### Objetivo
+Formalizar como policy pura las dos reglas de autorización del usuario `root` sobre sucursales y aplicarlas en el backend, que hasta ahora solo exigía token.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/core/policies/branches/branch_policy.py`** (nuevo): `BranchPolicy.creation_decision` (solo `root`) y `commerce_change_decision` (solo `root` cuando `isCommerce` cambia; enviar el mismo valor actual no cuenta como cambio).
+- **`core/policies/__init__.py`**: exporta `BranchPolicy`.
+- **`tools/kardex_exceptions.py`, `tools/__init__.py` y `app/regis_exception_handlers.py`**: nueva `BranchOperationForbidden` mapeada a `403 Forbidden`.
+- **`repos/v1/branches/branches_repository.py`**: aplica la policy antes de crear y antes de actualizar; en el update lee la sucursal actual solo si llega `isCommerce` booleano. La importación de la policy usa el submódulo directo para evitar el ciclo `tools → branches_tool → branches_repository → core.policies`.
+- **`app/api/v1/branches/branches_router.py` y `branches_controller.py`**: propagan `auth_user_id` desde `req.state`.
+- **`test/test_branch_policy.py`** (nuevo) y `test/test_policies_public_api.py`: tabla de decisión, enforcement con datasource falso y export público.
+
+### Verificación
+- `ruff check` (paquete, app y tests tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest test/test_branch_policy.py test/test_policies_public_api.py`: `30 passed`
+- `pytest -q` (suite completa): `968 passed, 2 failed`; los 2 fallos son de `test_discord_service.py` por configuración local (`Neptuno App` vs `Kardex`), ajenos a este cambio.
+- Sin commit. Rama `main`.
+
+## Fecha: 2026-12-11 (Documentación wiki de InvoiceTotalsPolicy)
+
+### Objetivo
+Documentar en `wiki/` la policy `InvoiceTotalsPolicy` del backend, su contrato, algoritmo, integración y paridad con el frontend, únicamente en la rama `main` y sin tocar código ni la edición `lite`.
+
+### Resumen Técnico
+- **Nueva página `wiki/invoice_totals_policy.md`:** problema, contrato de entradas/salidas, invariantes, modo normal en micro-centavos, reparto por mayor remainder, modo legado `round_up`, integración en facturas/pedidos, alcance, pruebas y mantenimiento.
+- **Enlaces actualizados:** `wiki/INDEX.md`, `wiki/project_index.md`, `wiki/conventions.md`, `wiki/architecture.md`, `wiki/modules/app_settings.md`, `wiki/modules/INDEX.md` y `wiki/fiscal.md`.
+- **Aclaraciones:** la policy es previa a impuestos y no reparte IVA; el proveedor fiscal lo calcula después. `round_up=False` significa modo normal, no ausencia de policy. `InvoiceRoundingPolicy` queda como helper legado.
+- **Sin cambios de código, tests, contratos ni datos.**
+
+### Verificación
+- `git diff --check` sin errores de whitespace.
+- Enlaces relativos nuevos revisados contra los archivos existentes.
+- Sin commit.
+
+## Fecha: 2026-12-11 (InvoiceTotalsPolicy backend: reparto de centavos en facturas)
+### Objetivo
+Evitar la pérdida de centavos al redondear cada línea de factura por separado. Los totales de líneas, descuentos e IVA deben cuadrar con la cabecera, manteniendo todos los importes como `int` en centavos y conservando el modo legado `roundUpInvoiceTotals`.
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/core/policies/invoices/invoice_totals_policy.py`** (nuevo): policy pura con dataclasses inmutables `InvoiceLineInput`, `InvoiceTotalsInput`, `InvoiceLineResult` e `InvoiceTotalsResult`. Modo normal en micro-centavos (1 centavo = 1_000_000 micros): redondea subtotal, descuentos de línea y descuento global una sola vez, y reparte los centavos residuales por mayor remainder (desempate por menor índice). Modo legado `round_up=True`: subtotales hacia arriba y descuentos hacia abajo a unidades enteras.
+- **`core/policies/invoices/__init__.py` y `core/policies/__init__.py`**: exportadas la policy, sus dataclasses y el alias `InvoiceDiscountType`.
+- **`core/invoice_register/process_invoice.py`**: `normalize_invoice_discounts` construye el input desde cada `SaleItem`, delega en `InvoiceTotalsPolicy` y asigna `subTotal`, `totalDiscount`, `total`, `discountType`, `discountPercentage`, `itemDiscounts`, `invoiceDiscount` y `total`. Si la línea no tiene precio o cantidad válidos (`price <= 0` o `quantity <= 0`), conserva `max(item.subTotal, 0)` como monto base (fallback histórico) y le aplica los descuentos. No toca `totalCost`, `iva` ni pagos/saldos/caja; la firma pública y el flujo fiscal no cambian.
+- **`test/test_invoice_totals_policy.py`** (nuevo): casos compartidos de la especificación, invariantes y modo legado.
+- **`test/test_invoice_discounts.py`**: cubierto el fallback de subtotal cuando falta precio o cantidad.
+- **`test/test_policies_public_api.py`**: actualizado el inventario de exports públicos.
+
+### Verificación
+- `ruff check` (paquete, app y tests tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest` (facturación, pedidos, fiscal y policy): `224 passed`
+- `pytest -q` (suite completa): `935 passed, 2 failed`; los 2 fallos son de `test_discord_service.py` (username/avatar esperado "Kardex" vs configuración local "Neptuno App"), ajenos a este cambio.
+- Sin commit. Cambios locales en la rama `main`.
+
+## Fecha: 2026-12-10 (Descuento global de factura en Cotizaciones y Órdenes)
+### Objetivo
+Sincronizar `discountType`, `discountValue` e `invoiceDiscount` en órdenes/cotizaciones desde su creación, permitir agregar, modificar o borrar el descuento global en borradores (`PATCH /orders/{order_id}`) y propagarlo al convertir a factura (`POST /orders/make-invoice/{order_id}`).
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/repos/v1/orders/models/order_model.py`**: Agregados `discountType`, `discountValue` e `invoiceDiscount` en `BaseOrder` y `UpdateOrder`.
+- **`packages/kardex-business/src/kardex/core/order_register/process_order.py`**: Agregado `compute_order_global_discount` e integrado en `normalize_order_totals`.
+- **`app/api/v1/orders/orders_router.py` & `orders_controller.py`**: Normalización de `draft` en `create_order`; recálculo en servidor en `update_order_draft_by_id` usando `model_fields_set` (incluyendo borrado con `discountType: null`); soporte de herencia y override parcial/total en `ConvertOrderToInvoiceRequest` y `OrdersController.convert_order_to_invoice`.
+- **`packages/kardex-business/src/kardex/core/invoice_register/process_invoice.py`**: Sincronizados `discountType`, `discountValue`, `invoiceDiscount` y `total` al marcar la orden como `completed`.
+- **`test/test_order_global_discount.py`**: Pruebas unitarias de cálculo, actualización y conversión a factura.
+
+### Verificación
+- `ruff check` (archivos tocados): `All checks passed!`
+- `ty check` (global): `All checks passed!`
+- `pytest test/test_order_global_discount.py test/test_app_settings_invoice_display.py -q`: `12 passed`
+
 ## Fecha: 2026-12-09 (Separación de Templates en `AppNotifier` y Notificación de Cierre de Turno)
 ### Objetivo
 Extraer los templates de mensajes de `app/core/app_notifier/app_notifier.py` a `app/core/app_notifier/notifier_templates.py` y agregar una notificación automática con los resultados consolidados al cerrar un turno.
@@ -1602,3 +1689,58 @@ Soportar el nuevo concepto de movimiento de caja "Saldo Inicial": un movimiento 
 7. **Tests:** `test/test_shifts.py` cubre normalización del motivo, clasificación por formas nueva/legacy, caso `out` con motivo "Saldo Inicial" que no clasifica y no doble conteo en totales; `test/test_composite_users_cash_arqueo.py` agrega filas con `isOpeningBalance` y verifica los campos nuevos conservando las expectativas inclusivas.
 8. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **711 passed**.
 9. **Sin commit.** Cambios locales en la rama `main`.
+
+---
+
+## Fecha: 2026-12-12 — Variantes de Producto (Fase 1, backend)
+### Objetivo
+Implementar el backend de variantes de producto con **Producto Padre + Hijos reales** (SKUs independientes), configuración global `useProductVariants`/`variantAttributes`, creación/altas transaccionales, precios masivos, consultas agrupadas con `children`, escaneo exacto por código y bloqueo transaccional del padre.
+
+### Resumen de Implementación
+1. **AppSettings:** `VariantAttributeDefinition` (`name` 1..32, `values` normalizados, sin duplicados case-insensitive); `useProductVariants: bool = False` y `variantAttributes: list[...] = []` en `BaseAppSetting`/`UpdateAppSetting`; `AppSettingsPolicy.use_product_variants` y `variant_attributes` con defaults conservadores.
+2. **Producto:** campos `isVariantParent`, `parentId`, `variantAxes`, `variantAttributes` en `BaseProduct`; `children` recursivo en `ProductInDbInBranch`; DTOs `VariantChildInput`, `CreateProductWithVariantsRequest`, `AddVariantsToParentRequest`, `BulkUpdateVariantPricesRequest`. `UpdateProduct` solo expone `variantAxes`/`variantAttributes`.
+3. **Policy pura:** `core/policies/products/product_variant_policy.py` valida 1..2 ejes, padre solo `item`, sin nietos, atributos exactos, combinaciones únicas, genera nombre/código ASCII con colisión `-2`, calcula stock consolidado y rango de precios, y expone `ensure_not_variant_parent`.
+4. **Creación transaccional:** `process_create_product_with_variants` valida settings/policy, genera códigos, inserta padre + hijos, cuentas y perfiles en todas las sucursales, stats en sucursales comerciales y kárdex inicial por hijo con cantidad > 0. `process_add_variants_to_parent` hereda campos maestros, rechaza combinaciones existentes (incluidas inactivas), respeta el límite de 200 hijos y copia precios de un hermano si se solicita.
+5. **Consultas:** `_build_product_filters` acepta `parent_id`, `only_root_products` y `exclude_variant_parents`; se propagan por paginado, búsqueda global, búsqueda por sucursal, listado y stream. Nuevo índice `(parentId, isDeleted, isActive)`. Carga de `children` en lote con fallback de cuenta/perfil en cero; nuevo `fetch_product_in_branch_by_exact_code` y `fetch_variant_children_by_parent_ids`.
+6. **Endpoints:** `POST /products/with-variants`, `GET/POST /products/{parent_id}/variants`, `PATCH /products/{parent_id}/variants/bulk-prices`, `GET /products/branch/{branch_id}/by-code/{code}`. Flags nuevos en `ProductFilterParams`: `includeChildren`, `onlyRootProducts`, `excludeVariantParents`, `parentId`.
+7. **Guards:** `fetch_product_types_map`, `fetch_product_types_and_price_factors_map`, `ensure_inventory_products` y `fetch_product_price_unit_factors_map` rechazan padres con `No se puede operar directamente sobre un producto padre; seleccione una variante.` Cobertura verificada en facturas, órdenes, compras, entradas/salidas, transferencias, ajustes, notas de crédito/devoluciones y anulaciones.
+8. **Edición/borrado:** bloqueo de `productType` en padre/hijo, ejes inmutables con hijos, propagación de campos maestros y regeneración de nombres, desactivación en cascada (sin reactivación automática), validación de atributos de hijos contra el padre y soft-delete del árbol en un solo `bulk_write`.
+9. **Tests:** nuevo `test/test_product_variants.py` (23 casos) cubre defaults/retrocompatibilidad, validaciones de ejes/atributos, servicios/no inventariables, nietos, duplicados, nombres/códigos con acentos y colisiones, stock/rango de precios, guards, settings apagado, rechazo de `POST /products` normal, creación transaccional con mocks, duplicados con hijos inactivos, propagación/desactivación en cascada del padre, inmutabilidad de ejes, duplicados de hermanos en edición y validaciones de precios masivos.
+10. **Documentación:** nueva ficha [`wiki/modules/product_variants.md`](wiki/modules/product_variants.md) y actualización de [`wiki/modules/INDEX.md`](wiki/modules/INDEX.md).
+11. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **991 passed** (las 2 fallas de `test_discord_service.py` son preexistentes por el branding Neptuno/Kardex, ajenas a esta feature). `python -c "import main"` OK.
+12. **Sin commit.** Cambios locales en la rama `main`.
+
+### Correcciones de revisión — ronda 1 (histórico)
+1. **Solicitudes de ajuste:** `LoadProductsStep` aplica `ProductVariantPolicy.ensure_not_variant_parent` después de validar inventariables; el pipeline completo queda cubierto porque entrada/salida dependen de ese step.
+2. **Importaciones a sucursal:** `_load_existing_products_lookup` excluye padres de `by_code`/`by_name_brand`; `_resolve_branch_inventory_rows` devuelve error de fila si llega un padre; `process_branch_inventory_import` valida con la policy antes de tocar cuentas/perfiles.
+3. **Valores iniciales:** `initialQuantity`, `initialCost`, `initialPrice`, `defaultSalePrice1` y `salePrice1..6` usan `ge=0`.
+4. **Propagación de `None`:** el PATCH descarta `null` en campos no nullable y la propagación padre→hijos conserva el valor existente para `unitName`, `brandName`, `taxCategory`, `hasIva` y `fiscalProps`.
+5. **Exportación de precios:** usa `excludeVariantParents=True`; incluye hijos y productos simples.
+6. **Creación de variantes:** valida `parentId`/`variantAttributes` originales antes de normalizar. La rama de sucursal ya no elige una sucursal arbitraria si hay stock/costos/precios iniciales o copia de precios.
+7. **Routing:** las rutas `/{parent_id}/variants` se movieron después de las estáticas; `GET /products/search/variants` llega a la búsqueda.
+8. **Escaneo exacto:** filtra `isActive != False`, compara `code`/`altCode` case-insensitive y prioriza `code`. Los lookups de cuenta/perfil usan fallback `createdAt/updatedAt = 0`.
+9. **Sucursales:** el repositorio valida `BranchesTool` para listados, búsquedas, detalle, by-code, variantes y precios masivos. `includeChildren` exige `0 < limit <= 50` y se rechaza en endpoints globales.
+10. **Borrado:** el soft-delete del árbol corre en una transacción de MongoDB.
+11. **Códigos:** `fetch_existing_product_codes` acepta `session` e `include_alt_codes`; se validan duplicados y colisiones de `code`/`altCode` dentro del request y contra la BD. Se agregaron índices no únicos `(productId, branchId)` a cuentas y perfiles.
+12. **Stats:** solo se crean para la sucursal objetivo si es comercial, alineado con `process_create_product_with_data`.
+13. **Rendimiento:** los lookups de cuenta/perfil corren después de paginar/ordenar/limitar.
+14. **Limpieza:** se eliminaron `fetch_product_price_unit_factors_map`, `update_products_by_parent_id`, wrappers muertos del datasource y `ensure_not_variant_child`; se centralizaron `PROFILE_PRICE_KEYS` y el mensaje del guard.
+15. **Tests:** `test_product_variants.py` ampliado a 37 casos; nuevos casos en `test_adjustment_request_pipeline.py` y `test_imports_branch_inventory.py`.
+16. **Verificación:** `ruff check` y `ty check` sin issues; `pytest -q` **1009 passed**, 2 fallas preexistentes de `test_discord_service.py` por branding Neptuno/Kardex. `import main` + OpenAPI OK.
+17. **Sin commit.** Cambios locales en la rama `main`.
+
+### Correcciones de revisión — ronda 2
+1. **Unicidad real de códigos:** `ProductsCollection` calcula `codeKey`/`altCodeKey` en todas las escrituras (`create_product`, `create_product_with_session`, `create_many_products`, `update_product_by_id`, `bulk_update_products_by_id`). Al vaciar `code`/`altCode` en un update se agrega `$unset` de la clave normalizada. Se agregaron índices únicos parciales `UniqueCodeKey` y `UniqueAltCodeKey`, manteniendo los índices no únicos de `code`/`altCode`. `DuplicateKeyError` y `BulkWriteError` 11000 se traducen a `InvalidOperation`; los `BulkWriteError` no duplicados se propagan.
+2. **Validación previa:** `fetch_existing_product_codes` consulta `codeKey`/`altCodeKey` y `code`/`altCode` legacy con regex exacta case-insensitive, soporta prefijos y devuelve ambos tipos de identificador. El escaneo exacto prueba primero claves y solo cae al fallback legacy.
+3. **Backfill:** sin migración destructiva; los legacy siguen por fallback y se normalizan al actualizarse/importarse. Documentado en la wiki.
+4. **H2:** `fetch_products_in_branch_by_ids` ahora usa `_build_product_filters(branch_id=..., exclude_variant_parents=True, id in ...)`.
+5. **H3:** cuentas y perfiles genéricos validan `ensure_not_variant_parent`. Perfil de producto inexistente responde `ProductNotFound`.
+6. **H5:** PATCH distingue `[]`/`{}` según el rol: padre sin ejes es error, hijo sin atributos es error, y los vacíos en simple/hijo/padre se omiten cuando son no-op.
+7. **H6:** `_attach_children_to_parents` cuenta hijos y rechaza más de 500 en una página, sin truncar.
+8. **H7:** borrado de padre bloquea si los hijos tienen stock, stock comprometido o movimientos; se añadieron consultas bulk de cuentas y transacciones.
+9. **H8:** creación/edición de solicitudes de ajuste valida padres en `_build_items`.
+10. **H11:** el stream de exportación rechaza `includeChildren`.
+11. **H10:** tests fortalecidos de exportación, creación, altas, precios masivos, cuentas/perfiles, PATCH de ejes/atributos, límite de hijos, borrado y solicitudes de ajuste. `test_product_variants.py` quedó con **61 casos**.
+12. **H9:** sin índice único `(branchId, productId)` en cuentas/perfiles por falta de migración segura de duplicados; riesgo de concurrencia documentado.
+13. **Verificación:** `ruff` y `ty` sin issues; `pytest -q` **1033 passed**, 2 fallas preexistentes de `test_discord_service.py` por branding Neptuno/Kardex. `import main` + OpenAPI OK. Falta prueba de integración con MongoDB real.
+14. **Sin commit.** Cambios locales en la rama `main`.

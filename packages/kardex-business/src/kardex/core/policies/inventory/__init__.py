@@ -4,7 +4,9 @@ from .purchase_entry_pricing_policy import (
     PurchaseEntryLineCalculation,
     PurchaseEntryPricingPolicy,
     PurchaseEntryTotalsCalculation,
+    cost_decimal_to_cents,
     div_round_half_up,
+    normalize_cost_decimal,
     to_basis_points,
 )
 
@@ -14,6 +16,8 @@ __all__ = [
     "PurchaseEntryLineCalculation",
     "PurchaseEntryPricingPolicy",
     "PurchaseEntryTotalsCalculation",
+    "cost_decimal_to_cents",
     "div_round_half_up",
+    "normalize_cost_decimal",
     "to_basis_points",
 ]

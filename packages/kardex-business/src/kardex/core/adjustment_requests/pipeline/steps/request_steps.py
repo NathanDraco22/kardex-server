@@ -1,3 +1,4 @@
+from kardex.core.policies.products import ProductVariantPolicy
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.repos.v1.products import ProductsRepository
 from kardex.services.mongo_collections.v1 import ProductAccountsCollection
@@ -85,6 +86,9 @@ class LoadProductsStep(PipelineStep[AdjustmentRequestContext]):
                 "Los servicios y productos no inventariables no permiten ajustes de inventario: "
                 + ", ".join(non_inventory)
             )
+
+        for product in products:
+            ProductVariantPolicy.ensure_not_variant_parent(product)
 
         context.product_ids = product_ids
 

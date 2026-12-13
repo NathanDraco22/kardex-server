@@ -13,3 +13,7 @@ class ProductFilterParams(BaseFilterParams):
     nePaymentMethod: PaymentMethod | None = None
     productType: ProductType | None = None
     onlyInventory: bool | None = None
+    includeChildren: bool = False
+    onlyRootProducts: bool = False
+    excludeVariantParents: bool = False
+    parentId: str | None = None

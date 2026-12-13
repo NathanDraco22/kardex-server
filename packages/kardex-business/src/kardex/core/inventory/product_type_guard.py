@@ -1,3 +1,6 @@
+from kardex.core.policies.products.product_variant_policy import (
+    PARENT_VARIANT_OPERATION_MESSAGE,
+)
 from kardex.repos.v1.common.models.sale_item import ProductType
 from kardex.services.mongo_collections.v1 import ProductsCollection
 from kardex.tools import InvalidOperation
@@ -20,11 +23,14 @@ async def _fetch_active_products_map(
         return {}
     products_col = ProductsCollection.get_instance()
     docs = await products_col.fetch_product_by_ids(unique_ids)
-    return {
+    active_products = {
         doc["id"]: doc
         for doc in docs
         if "id" in doc and not doc.get("isDeleted")
     }
+    if any(doc.get("isVariantParent") is True for doc in active_products.values()):
+        raise InvalidOperation(PARENT_VARIANT_OPERATION_MESSAGE)
+    return active_products
 
 
 def calculate_line_amount(
@@ -52,17 +58,6 @@ async def fetch_product_types_map(product_ids: list[str]) -> dict[str, ProductTy
     docs_map = await _fetch_active_products_map(product_ids)
     return {
         product_id: _normalize_product_type(doc.get("productType"))
-        for product_id, doc in docs_map.items()
-    }
-
-
-async def fetch_product_price_unit_factors_map(
-    product_ids: list[str],
-) -> dict[str, int]:
-    """Retorna un mapa {productId: priceUnitFactor} desde ProductsCollection (default 1)."""
-    docs_map = await _fetch_active_products_map(product_ids)
-    return {
-        product_id: max(int(doc.get("priceUnitFactor") or 1), 1)
         for product_id, doc in docs_map.items()
     }
 

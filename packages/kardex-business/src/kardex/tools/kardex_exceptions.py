@@ -16,6 +16,12 @@ class BranchNotFound(KardexException):
         super().__init__(message)
 
 
+class BranchOperationForbidden(KardexException):
+    def __init__(self, message: str, branch_id: str | None = None):
+        self.branch_id = branch_id
+        super().__init__(message)
+
+
 class DocumentAlreadyExists(KardexException):
     def __init__(self, message: str, doc_number: str | None = None):
         self.doc_number = doc_number
