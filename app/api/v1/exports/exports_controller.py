@@ -1,10 +1,11 @@
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Response, status
 from fastapi.responses import FileResponse
+from kardex.core.imports import build_json_inventory_export_document
 from kardex.repos.v1.products import ProductsRepository, ProductsDataSource
 from kardex.repos.v1.common.filter_params import ProductFilterParams
 from services.excel_service import PriceListService, PriceListSheet, PriceListRow
 
-from kardex.tools import BranchesTool
+from kardex.tools import BranchNotFound, BranchesTool
 
 
 class ExportsController:
@@ -52,6 +53,23 @@ class ExportsController:
             path=file_path,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             filename="lista_de_precios.xlsx",
+        )
+
+    async def export_inventory_json(self, branch_id: str) -> Response:
+        try:
+            doc = await build_json_inventory_export_document(branch_id)
+        except BranchNotFound as ex:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Branch not found",
+            ) from ex
+
+        return Response(
+            content=doc.model_dump_json(indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="inventory_{branch_id}.json"'
+            },
         )
 
 

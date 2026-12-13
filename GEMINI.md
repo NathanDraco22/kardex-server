@@ -1,5 +1,21 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-13 (Variantes de Producto: ajustes de seguridad pre-despliegue y fix de `product_sale_profiles`)
+
+### Objetivo
+Mitigar riesgos operativos sobre datos legacy antes de subir la rama `main` de `kardex-server` con `useProductVariants=false` y corregir el `404 Product not found` al actualizar precios en `product_sale_profiles`.
+
+### Resumen Técnico
+- **`products_collection.py`:** reemplazados `UniqueCodeKey` y `UniqueAltCodeKey` por índices parciales no únicos (`CodeKeyIndex`, `AltCodeKeyIndex`); restaurado el `$unwind` estricto de `account` y `saleProfile` en `_branch_account_and_profile_stages` moviendo `$skip`/`$limit` después de los lookups; eliminados `fetch_existing_product_codes` (código muerto) y actualizado el mensaje de `_duplicate_code_operation`.
+- **`process_create_product_with_variants.py`:** eliminada la validación global contra legacy (`_ensure_parent_code_available`), manteniendo únicamente la unicidad de `code` dentro del mismo padre/solicitud.
+- **`product_sale_profiles_repository.py`:** corregido el orden de parámetros en `update_product_sale_profile_by_id(branch_id, product_id, ...)` que antes recibía `(product_id, branch_id)` invertidos y consultaba `fetch_product_by_id` con el `branch_id`.
+- **`test/test_product_variants.py` y `wiki/modules/product_variants.md`:** actualizados acorde a los índices no únicos y al `$unwind` estricto.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_product_variants.py test/test_imports_branch_inventory.py test/test_adjustment_request_pipeline.py -q`: `79 passed`
+
 ## Fecha: 2026-12-11 (BranchPolicy: solo root crea sucursales y cambia isCommerce)
 
 ### Objetivo

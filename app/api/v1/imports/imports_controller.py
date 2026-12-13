@@ -5,7 +5,13 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from fastapi import HTTPException, UploadFile
+from pydantic import ValidationError
 
+from kardex.core.imports import (
+    JsonInventoryDocument,
+    process_json_inventory_import,
+    validate_json_inventory_document,
+)
 from kardex.core.imports.accounts_payable.model.account_payable_import import (
     AccountPayableImport,
 )
@@ -38,7 +44,8 @@ from kardex.services.mongo_collections.v1 import (
     SuppliersCollection,
     UnitScalesCollection,
 )
-from kardex.tools import BranchesTool, TimeTools
+from kardex.tools import BranchNotFound, BranchesTool, TimeTools
+from kardex.tools import InvalidOperation as KardexInvalidOperation
 
 from .responses import ImportPreviewError, ImportPreviewResponse, ImportResponse
 
@@ -219,6 +226,27 @@ class ImportsController:
             importedCount=imported_count,
         )
 
+    async def create_json_inventory_import(
+        self, branch_id: str, file: UploadFile
+    ) -> ImportResponse:
+        self._validate_branch(branch_id)
+        doc = await self._read_json_inventory(file)
+        try:
+            result = await process_json_inventory_import(branch_id, doc)
+        except BranchNotFound as ex:
+            raise HTTPException(status_code=404, detail=str(ex)) from ex
+        except KardexInvalidOperation as ex:
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+
+        return ImportResponse(
+            status="success",
+            message=(
+                f"Importación JSON exitosa ({result.simple_count} simples, "
+                f"{result.parent_count} padres, {result.variant_count} variantes)"
+            ),
+            importedCount=result.imported_count,
+        )
+
     async def preview_import(
         self, import_type: str, branch_id: str | None, file: UploadFile
     ) -> ImportPreviewResponse:
@@ -238,6 +266,9 @@ class ImportsController:
             "accountspayable": "accountsPayable",
             "accounts-payable": "accountsPayable",
             "accounts_payable": "accountsPayable",
+            "jsoninventory": "jsonInventory",
+            "json-inventory": "jsonInventory",
+            "json_inventory": "jsonInventory",
         }
         canonical_type = type_mapping.get(normalized_type.lower())
         if not canonical_type:
@@ -251,13 +282,56 @@ class ImportsController:
                         row=0,
                         message=(
                             f"Tipo de importación no válido: '{import_type}'. "
-                            "Opciones: initialInventory, inventory, branchInventory, clients, suppliers, accountsPayable."
+                            "Opciones: initialInventory, inventory, branchInventory, clients, suppliers, accountsPayable, jsonInventory."
                         ),
                     )
                 ],
             )
 
         errors: list[ImportPreviewError] = []
+
+        if canonical_type == "jsonInventory":
+            if branch_id:
+                try:
+                    self._validate_branch(branch_id)
+                except HTTPException as ex:
+                    errors.append(ImportPreviewError(row=0, message=str(ex.detail)))
+            try:
+                doc = await self._read_json_inventory(file)
+            except HTTPException as ex:
+                errors.append(ImportPreviewError(row=0, message=str(ex.detail)))
+                return ImportPreviewResponse(
+                    status="error",
+                    isValid=False,
+                    importType=canonical_type,
+                    totalRows=0,
+                    errors=errors,
+                )
+
+            summary = validate_json_inventory_document(doc)
+            max_errors_to_collect = 50
+            for err in summary.errors:
+                if len(errors) >= max_errors_to_collect:
+                    break
+                errors.append(
+                    ImportPreviewError(
+                        row=err.index,
+                        field=err.field,
+                        message=err.message,
+                    )
+                )
+
+            is_valid = len(errors) == 0
+            return ImportPreviewResponse(
+                status="success" if is_valid else "error",
+                isValid=is_valid,
+                importType=canonical_type,
+                totalRows=summary.total_products,
+                totalQuantity=summary.total_stock,
+                totalCost=summary.total_cost_value,
+                totalPrice=summary.total_price_value,
+                errors=errors,
+            )
 
         if canonical_type in {
             "initialInventory",
@@ -491,6 +565,48 @@ class ImportsController:
     def _validate_branch(self, branch_id: str) -> None:
         if BranchesTool().get_branch_by_id(branch_id) is None:
             raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    async def _read_json_inventory(self, file: UploadFile) -> JsonInventoryDocument:
+        filename = file.filename or ""
+        if not filename.lower().endswith(".json"):
+            raise HTTPException(
+                status_code=400, detail="El archivo debe ser de formato .json"
+            )
+
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="El archivo JSON está vacío")
+
+        if len(content) > MAX_FILE_SIZE_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail="El archivo supera el tamaño máximo permitido de 10 MB",
+            )
+
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise HTTPException(
+                status_code=400,
+                detail="El archivo debe estar codificado en UTF-8",
+            ) from error
+
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise HTTPException(
+                status_code=400,
+                detail=f"El archivo no es un JSON válido: {error.msg}",
+            ) from error
+
+        try:
+            return JsonInventoryDocument.model_validate(payload)
+        except ValidationError as error:
+            first_error = error.errors()[0] if error.errors() else {}
+            loc = ".".join(str(part) for part in first_error.get("loc", []))
+            msg = str(first_error.get("msg", "Estructura JSON inválida"))
+            detail = f"{loc}: {msg}" if loc else msg
+            raise HTTPException(status_code=400, detail=detail) from error
 
     async def _ensure_initial_inventory_is_new(self, branch_id: str) -> None:
         collection = AdjustEntriesCollection.get_instance()
