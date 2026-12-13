@@ -344,6 +344,7 @@ async def test_process_json_inventory_import_creates_simples_parent_and_variants
         transactions_col.create_many_product_transactions_with_session.call_args.args[0]
     )
     assert len(inserted_txs) == 3
+    assert all(tx["hasDocument"] is False for tx in inserted_txs)
 
 
 @pytest.mark.asyncio

@@ -317,6 +317,7 @@ def _build_initial_transaction(
         id=UuidTool.generate_uuid(),
         documentId=doc_id,
         docNumber=doc_id,
+        hasDocument=False,
         type="entry",
         subtype="adjustment",
         productId=product_id,

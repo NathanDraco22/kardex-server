@@ -322,6 +322,7 @@ def _build_initial_transactions(
                 id=UuidTool.generate_uuid(),
                 documentId="0000",
                 docNumber="0000",
+                hasDocument=False,
                 type="entry",
                 subtype="adjustment",
                 productId=plan.product_data["id"],

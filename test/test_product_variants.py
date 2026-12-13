@@ -709,6 +709,12 @@ async def test_create_with_variants_persists_parent_children_accounts_and_profil
         assert non_target_profile["salePrice6"] == 0
         assert non_target_profile["discounts"] == []
 
+    saved_transactions = (
+        transactions_col.create_many_product_transactions_with_session.call_args.args[0]
+    )
+    assert len(saved_transactions) > 0
+    assert all(tx["hasDocument"] is False for tx in saved_transactions)
+
     saved_stats = stats_col.bulk_create_product_stats_if_not_exist.call_args.args[0]
     assert len(saved_stats) == 2
     assert {stat["branchId"] for stat in saved_stats} == {"b1"}
@@ -1657,12 +1663,18 @@ async def test_account_repository_allows_child_and_simple_products():
         )
         repository = ProductAccountsRepository(data_source)
 
-        with patch(
-            "kardex.repos.v1.product_accounts.product_accounts_repository.ProductsCollection.get_instance"
-        ) as products_collection:
+        with (
+            patch(
+                "kardex.repos.v1.product_accounts.product_accounts_repository.ProductsCollection.get_instance"
+            ) as products_collection,
+            patch(
+                "kardex.repos.v1.product_accounts.product_accounts_repository.ProductTransactionsCollection.get_instance"
+            ) as transactions_collection,
+        ):
             products_collection.return_value.fetch_product_by_id = AsyncMock(
                 return_value=_variant_child_doc("child-1", "M")
             )
+            transactions_collection.return_value.create_product_transaction = AsyncMock()
             assert await repository.update_product_account_stock_and_cost(
                 "child-1", "b1", averageCost=100
             )
@@ -1672,6 +1684,86 @@ async def test_account_repository_allows_child_and_simple_products():
             assert await repository.substract_product_account_stock(
                 "child-1", "b1", currentStock=1
             )
+
+            assert transactions_collection.return_value.create_product_transaction.await_count == 2
+            add_tx = transactions_collection.return_value.create_product_transaction.await_args_list[0].args[0]
+            sub_tx = transactions_collection.return_value.create_product_transaction.await_args_list[1].args[0]
+            assert add_tx["type"] == "entry"
+            assert add_tx["subtype"] == "entry"
+            assert add_tx["hasDocument"] is False
+            assert add_tx["quantity"] == 1
+            assert sub_tx["type"] == "exit"
+            assert sub_tx["subtype"] == "exit"
+            assert sub_tx["hasDocument"] is False
+            assert sub_tx["quantity"] == 1
+    finally:
+        config.followTransaction = previous_flag
+
+
+@pytest.mark.asyncio
+async def test_update_product_account_stock_records_delta_entry_and_exit():
+    config = KardexConfig()
+    previous_flag = config.followTransaction
+    config.followTransaction = False
+    try:
+        data_source = MagicMock()
+        data_source.get_product_account_by_product_and_branch_id = AsyncMock(
+            side_effect=[
+                _account("child-1", currentStock=5, averageCost=200),
+                _account("child-1", currentStock=8, averageCost=200),
+                _account("child-1", currentStock=6, averageCost=200),
+            ]
+        )
+        data_source.update_product_account_stock_and_cost = AsyncMock(
+            side_effect=[
+                _account("child-1", currentStock=8, averageCost=200),
+                _account("child-1", currentStock=6, averageCost=200),
+                _account("child-1", currentStock=6, averageCost=250),
+            ]
+        )
+        repository = ProductAccountsRepository(data_source)
+
+        with (
+            patch(
+                "kardex.repos.v1.product_accounts.product_accounts_repository.ProductsCollection.get_instance"
+            ) as products_collection,
+            patch(
+                "kardex.repos.v1.product_accounts.product_accounts_repository.ProductTransactionsCollection.get_instance"
+            ) as transactions_collection,
+        ):
+            products_collection.return_value.fetch_product_by_id = AsyncMock(
+                return_value=_variant_child_doc("child-1", "M")
+            )
+            transactions_collection.return_value.create_product_transaction = AsyncMock()
+
+            await repository.update_product_account_stock_and_cost(
+                "child-1", "b1", currentStock=8
+            )
+            await repository.update_product_account_stock_and_cost(
+                "child-1", "b1", currentStock=6
+            )
+            # Solo cambio de costo: no debe registrar movimiento
+            await repository.update_product_account_stock_and_cost(
+                "child-1", "b1", averageCost=250
+            )
+
+            assert transactions_collection.return_value.create_product_transaction.await_count == 2
+            entry_tx = transactions_collection.return_value.create_product_transaction.await_args_list[0].args[0]
+            exit_tx = transactions_collection.return_value.create_product_transaction.await_args_list[1].args[0]
+
+            assert entry_tx["type"] == "entry"
+            assert entry_tx["subtype"] == "entry"
+            assert entry_tx["quantity"] == 3
+            assert entry_tx["resultStock"] == 8
+            assert entry_tx["hasDocument"] is False
+            assert entry_tx["documentId"] == "0000"
+
+            assert exit_tx["type"] == "exit"
+            assert exit_tx["subtype"] == "exit"
+            assert exit_tx["quantity"] == 2
+            assert exit_tx["resultStock"] == 6
+            assert exit_tx["hasDocument"] is False
+            assert exit_tx["documentId"] == "0000"
     finally:
         config.followTransaction = previous_flag
 
