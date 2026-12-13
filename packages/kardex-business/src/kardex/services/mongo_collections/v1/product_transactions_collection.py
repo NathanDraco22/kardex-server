@@ -161,3 +161,14 @@ class ProductTransactionsCollection(BaseMongoCollection):
         collection = self._collection
         doc = await collection.find_one({"productId": product_id}, {"_id": 1})
         return doc is not None
+
+    async def has_transactions_for_products(
+        self, product_ids: list[str]
+    ) -> bool:
+        unique_ids = list(dict.fromkeys(pid for pid in product_ids if pid))
+        if not unique_ids:
+            return False
+        doc = await self._collection.find_one(
+            {"productId": {"$in": unique_ids}}, {"_id": 1}
+        )
+        return doc is not None

@@ -213,6 +213,12 @@ class ProductSaleProfilesCollection(BaseMongoCollection):
                         ("productId", 1),
                     ]
                 ),
+                IndexModel(
+                    [
+                        ("productId", 1),
+                        ("branchId", 1),
+                    ]
+                ),
             ]
         )
 

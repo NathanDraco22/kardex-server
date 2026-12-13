@@ -15,6 +15,7 @@ from kardex.core.imports.init_inventory.process_init_import import (
 from kardex.kardex_config import KardexConfig
 from kardex.repos.v1.branches import BranchInDb
 from kardex.repos.v1.products import ProductInDb
+from kardex.tools import InvalidOperation
 
 
 def _fake_mongo_service():
@@ -375,3 +376,94 @@ async def test_create_branch_inventory_import_blocks_missing_product():
             )
         assert exc_info.value.status_code == 400
         assert "DESCONOCIDO" in str(exc_info.value.detail)
+
+
+def _variant_parent_product() -> ProductInDb:
+    return ProductInDb(
+        id="parent-1",
+        name="Camisa Polo",
+        code="POLO01",
+        brandName="Marca A",
+        unitName="Unidad",
+        tags=[],
+        createdAt=1_700_000_000_000,
+        productType="item",
+        isVariantParent=True,
+        variantAxes=["Talla"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_branch_import_lookup_excludes_variant_parents():
+    parent = _variant_parent_product().model_dump()
+    simple = _sample_existing_product().model_dump()
+    mock_products_col = MagicMock()
+    mock_products_col.fetch_all_products = AsyncMock(
+        return_value=[parent, simple]
+    )
+
+    controller = ImportsController()
+    with patch(
+        "api.v1.imports.imports_controller.ProductsCollection.get_instance",
+        return_value=mock_products_col,
+    ):
+        by_code, by_name_brand = await controller._load_existing_products_lookup()
+
+    assert "POLO01" not in {code.upper() for code in by_code}
+    assert ("café molido", "marca a") in by_name_brand
+
+
+@pytest.mark.asyncio
+async def test_branch_import_rows_reject_variant_parent_by_defense():
+    controller = ImportsController()
+    parent = _variant_parent_product()
+    rows = [{"__row_number__": "2", "code": "POLO01", "quantity": "5", "cost": "1", "price": "2"}]
+
+    items, errors = await controller._resolve_branch_inventory_rows(
+        branch_id="branch-2",
+        rows=rows,
+        scales_lookup={},
+        by_code={"polo01": parent},
+        by_name_brand={},
+        max_errors=10,
+    )
+
+    assert items == []
+    assert errors
+    assert "padre de variantes" in errors[0].message
+
+
+@pytest.mark.asyncio
+async def test_process_branch_inventory_import_blocks_variant_parent():
+    parent = _variant_parent_product()
+    item = BranchProductImport(
+        product=parent,
+        quantity=1,
+        cost=100,
+        price=200,
+    )
+
+    with (
+        patch(
+            "kardex.core.imports.init_inventory.process_init_import.AdjustEntriesCollection.get_instance",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "kardex.core.imports.init_inventory.process_init_import.ProductAccountsCollection.get_instance",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "kardex.core.imports.init_inventory.process_init_import.ProductSaleProfilesCollection.get_instance",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "kardex.core.imports.init_inventory.process_init_import.ProductStatsCollection.get_instance",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "kardex.core.imports.init_inventory.process_init_import.ProductTransactionsCollection.get_instance",
+            return_value=MagicMock(),
+        ),
+        pytest.raises(InvalidOperation, match="producto padre"),
+    ):
+        await process_branch_inventory_import("branch-2", [item])

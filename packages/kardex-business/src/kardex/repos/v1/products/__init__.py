@@ -10,6 +10,10 @@ from .models.product_model import (
     GetProductsInBranchRequest,
     InventoryInfo,
     CreateProductWithData,
+    VariantChildInput,
+    CreateProductWithVariantsRequest,
+    AddVariantsToParentRequest,
+    BulkUpdateVariantPricesRequest,
 )
 from .products_repository import ProductsRepository
 
@@ -25,6 +29,10 @@ __all__ = [
     "GetProductsInBranchRequest",
     "InventoryInfo",
     "CreateProductWithData",
+    "VariantChildInput",
+    "CreateProductWithVariantsRequest",
+    "AddVariantsToParentRequest",
+    "BulkUpdateVariantPricesRequest",
     "ProductsRepository",
 ]
 

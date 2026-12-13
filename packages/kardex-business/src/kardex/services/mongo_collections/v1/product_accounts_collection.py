@@ -126,6 +126,22 @@ class ProductAccountsCollection(BaseMongoCollection):
 
         return res
 
+    async def get_accounts_by_product_ids(
+        self,
+        product_ids: list[str],
+        session: Any = None,
+    ) -> list[dict[str, Any]]:
+        """Retorna las cuentas de todos los productos en todas las sucursales."""
+        unique_ids = list(dict.fromkeys(pid for pid in product_ids if pid))
+        if not unique_ids:
+            return []
+
+        cursor = self._collection.find(
+            {"productId": {"$in": unique_ids}},
+            session=session,
+        )
+        return await cursor.to_list(length=None)
+
     async def bulk_upsert_product_accounts(
         self, product_accounts: list[dict], session: Any
     ) -> None:
@@ -900,6 +916,12 @@ class ProductAccountsCollection(BaseMongoCollection):
                     [
                         ("branchId", 1),
                         ("productId", 1),
+                    ]
+                ),
+                IndexModel(
+                    [
+                        ("productId", 1),
+                        ("branchId", 1),
                     ]
                 ),
             ]

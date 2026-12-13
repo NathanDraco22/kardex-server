@@ -1,6 +1,7 @@
 from typing import Any
 
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.policies.products import ProductVariantPolicy
 from kardex.repos.v1.common.filter_params import AdjustmentRequestFilterParams
 from kardex.repos.v1.common.models import UserInfo
 from kardex.repos.v1.products import ProductsDataSource, ProductsRepository
@@ -211,6 +212,9 @@ class AdjustmentRequestsRepository:
         ).get_product_by_ids(product_ids)
         if len(products) != len(product_ids):
             raise ProductNotFound("PRODUCT_NOT_FOUND")
+
+        for product in products:
+            ProductVariantPolicy.ensure_not_variant_parent(product)
 
         products_by_id = {product.id: product for product in products}
 

@@ -50,6 +50,7 @@ flowchart LR
 
 - **Fechas:** Siempre se representan como marcas de tiempo Unix en milisegundos (`int`).
 - **Moneda / Dinero:** Montos numéricos monetarios siempre se representan en centavos enteros (`int`).
+- **Totales de factura/pedido:** se normalizan con `InvoiceTotalsPolicy` para repartir centavos entre líneas y cabecera ([`invoice_totals_policy.md`](./invoice_totals_policy.md)).
 - **Nombres de colecciones:** PascalCase en plural o singular descriptivo (ej. `AppSettings`, `Products`, `Invoices`, `UnitScales`).
 - **Identificadores:** Strings alfanuméricos o UUIDs generados con `UuidTool`.
 

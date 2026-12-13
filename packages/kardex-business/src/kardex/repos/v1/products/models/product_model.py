@@ -59,6 +59,10 @@ class BaseProduct(BaseModel):
     taxCategory: ProductTaxCategory = "taxed"
     customTaxRate: float | None = Field(default=None, ge=0, le=100)
     fiscalProps: dict[str, Any] = Field(default_factory=dict)
+    isVariantParent: bool = False
+    parentId: str | None = None
+    variantAxes: list[str] = Field(default_factory=list)
+    variantAttributes: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("priceConditions")
     @classmethod
@@ -128,6 +132,10 @@ class UpdateProduct(BaseModel):
     taxCategory: ProductTaxCategory | None = None
     customTaxRate: float | None = Field(default=None, ge=0, le=100)
     fiscalProps: dict[str, Any] | None = None
+    # `isVariantParent` y `parentId` son inmutables: solo se definen mediante
+    # los endpoints de variantes.
+    variantAxes: list[str] | None = None
+    variantAttributes: dict[str, str] | None = None
 
     @field_validator("priceConditions")
     @classmethod
@@ -162,6 +170,7 @@ class ProductInDbInBranch(BaseProduct):
     updatedAt: int | None = None
     account: ProductAccountInDb
     saleProfile: ProductSaleProfileInDb
+    children: list["ProductInDbInBranch"] = Field(default_factory=list)
 
 
 class GetProductsInBranchRequest(BaseModel):
@@ -178,4 +187,44 @@ class CreateProductWithData(BaseModel):
     createProduct: CreateProduct
     branchId: str
     inventoryInfo: InventoryInfo
+
+
+class VariantChildInput(BaseModel):
+    """Datos de una combinación hija dentro de las operaciones por lote."""
+
+    code: str = ""
+    altCode: str = ""
+    variantAttributes: dict[str, str]
+    image: str = ""
+    isActive: bool = True
+    initialQuantity: int = Field(default=0, ge=0)
+    initialCost: int = Field(default=0, ge=0)
+    initialPrice: int = Field(default=0, ge=0)
+
+
+class CreateProductWithVariantsRequest(BaseModel):
+    parent: CreateProduct
+    variants: list[VariantChildInput]
+    branchId: str | None = None
+    defaultSalePrice1: int | None = Field(default=None, ge=0)
+
+
+class AddVariantsToParentRequest(BaseModel):
+    variants: list[VariantChildInput]
+    branchId: str | None = None
+    copyPricesFromSiblingId: str | None = None
+
+
+class BulkUpdateVariantPricesRequest(BaseModel):
+    branchId: str
+    salePrice1: int | None = Field(default=None, ge=0)
+    salePrice2: int | None = Field(default=None, ge=0)
+    salePrice3: int | None = Field(default=None, ge=0)
+    salePrice4: int | None = Field(default=None, ge=0)
+    salePrice5: int | None = Field(default=None, ge=0)
+    salePrice6: int | None = Field(default=None, ge=0)
+    onlyVariantIds: list[str] | None = None
+
+
+ProductInDbInBranch.model_rebuild()
 

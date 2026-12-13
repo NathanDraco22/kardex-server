@@ -62,7 +62,7 @@ flowchart TD
 | `chargeConvertedOrdersToShift` | `bool` | `False` | Cuando `useShifts` está activo, si el usuario tiene un turno abierto en la sucursal de la orden o cotización, la factura se carga a su caja. Si no tiene turno activo y `requireShiftForConvertedOrders` está desactivado, factura sin asignar turno. |
 | `requireShiftForConvertedOrders` | `bool` | `False` | Cuando `useShifts` y `chargeConvertedOrdersToShift` están activos, exige un turno abierto en la sucursal para convertir una orden o cotización a factura; si no hay turno, la conversión se bloquea. |
 | `allowCancellationsOutsideShift` | `bool` | `False` | Permite crear y aprobar solicitudes de anulación de facturas y recibos pertenecientes a un turno ya cerrado. No omite las demás validaciones (devoluciones, notas de crédito, abonos o estado del documento); los arqueos cerrados conservan sus totales guardados. |
-| `roundUpInvoiceTotals` | `bool` | `False` | Redondea el subtotal de cada línea hacia arriba y los descuentos hacia abajo para que subtotal y total queden en unidades enteras de la moneda. Solo aplica a facturas nuevas (directas, anónimas y conversiones); no modifica órdenes, cotizaciones ni facturas existentes. |
+| `roundUpInvoiceTotals` | `bool` | `False` | Activa el **modo legado** de redondeo: subtotal de línea hacia arriba y descuentos hacia abajo para que subtotal y total queden en unidades enteras de la moneda. La normalización normal de `InvoiceTotalsPolicy` (micro-centavos) se aplica siempre; esta bandera solo cambia el modo. Solo aplica a facturas nuevas (directas, anónimas y conversiones); no modifica órdenes, cotizaciones ni facturas existentes. Ver §6. |
 | `useClientPreferredPrices` | `bool` | `True` | Habilita en el frontend el precio preferencial por cliente. Cada cliente aporta `usePreferredPrice` (si aplica su nivel) y `defaultPriceLevel` (`1..4`, o `1..6` si `useExtraPrices` está activo); “Sin Preferencia” es `False` + nivel `1`. El backend solo persiste las banderas y el nivel; la decisión de repreciso vive en `ClientPricePreferencePolicy` del frontend. |
 | `useExtraPrices` | `bool` | `False` | Habilita en el frontend los niveles de precio 5 y 6 (`salePrice5`/`salePrice6`) en perfiles de venta, transferencias, compras, clientes y condiciones. El backend solo persiste la bandera y los montos; los niveles 5/6 se conservan al apagarla. |
 | `priceLabels` | `PriceLabelsSettings` | `"Precio 1".."Precio 6"` | Objeto anidado `price1..price6` con etiquetas visuales de los niveles. No interviene en cálculos. El límite de 8 caracteres y la normalización se validan en el frontend; el backend solo persiste. |
@@ -166,17 +166,16 @@ Aplica al endpoint `POST /api/v1/orders/make-invoice/{order_id}`, usado tanto pa
 
 ---
 
-## 6. Redondeo hacia arriba en facturas
+## 6. Redondeo y totales de factura
 
-- **Bandera:** `roundUpInvoiceTotals` (`False` por defecto).
-- **Efecto:** cuando está activa, `normalize_invoice_discounts` redondea:
-  - el subtotal de cada línea **hacia arriba** al siguiente entero de la moneda;
-  - los descuentos por línea y el descuento global **hacia abajo** al entero anterior;
-  - el total de la factura queda en un número entero y se mantiene `subtotal - descuentos = total`.
+- **Policy:** `InvoiceTotalsPolicy` ([`../invoice_totals_policy.md`](../invoice_totals_policy.md)) normaliza subtotales, descuentos de línea y descuento global. Es pura, trabaja en micro-centavos y garantiza que la suma de líneas cuadre con la cabecera.
+- **Modo normal (siempre activo):** con `roundUpInvoiceTotals=False`, la policy usa micro-centavos y reparte los centavos residuales por mayor remainder. No es “sin redondeo”: es el cálculo exacto con reparto final.
+- **Bandera:** `roundUpInvoiceTotals` (`False` por defecto). Solo activa el **modo legado** de la policy.
+- **Modo legado:** subtotal de cada línea **hacia arriba** al siguiente entero de la moneda; descuentos por línea y descuento global **hacia abajo** al entero anterior; el total queda entero y se mantiene `subtotal - descuentos = total`. Una línea de `C$10.12` pasa a `C$11.00` y un descuento de `C$1.01` pasa a `C$1.00`.
 - **Sin línea de redondeo:** el ajuste queda integrado en los subtotales y descuentos; no se agrega un campo ni una línea visual.
 - **Alcance:** solo facturas nuevas. Aplica a facturación directa, anónima y conversión de órdenes/cotizaciones a factura. Las órdenes y cotizaciones conservan sus importes exactos; las facturas existentes no se recalculan.
-- **Implementación:** `InvoiceRegister` usa `AppSettingsPolicy.round_up_invoice_totals` y pasa `round_up` a `process_invoice` / `process_anon_invoice`; `normalize_invoice_discounts` aplica la regla. En el frontend, `InvoiceRounding` configura el comportamiento en `CommercialProductResult`, los controladores de facturación y `CreateInvoice.ensureCostAndTotal`; las conversiones usan `projectedInvoiceTotal` para el diálogo de pago.
-- **Cálculo por línea:** el precio unitario no se redondea; solo el subtotal de la línea. Una línea de `C$10.12` pasa a `C$11.00` y un descuento de `C$1.01` pasa a `C$1.00`.
+- **Implementación:** `InvoiceRegister` usa `AppSettingsPolicy.round_up_invoice_totals` y pasa `round_up` a `process_invoice` / `process_anon_invoice`; `normalize_invoice_discounts` delega en `InvoiceTotalsPolicy`. En el frontend, `InvoiceRounding` y el mixin `InvoiceTotalsRecalculator` replican el cálculo; las conversiones usan `projectedInvoiceTotal` para el diálogo de pago.
+- **IVA:** la policy no calcula ni reparte IVA. El proveedor fiscal lo calcula después sobre los `SaleItem` ya normalizados. Con `use_fiscal=True`, `AppSettingsPolicy` fuerza `round_up=False` para no alterar la base tributaria con el modo legado.
 
 ---
 
@@ -186,6 +185,7 @@ Aplica al endpoint `POST /api/v1/orders/make-invoice/{order_id}`, usado tanto pa
 - **`core/policies/inventory/negative_stock_policy.py`:** `NegativeStockPolicy.allows_invoice_negative` interpreta `allowNegativeStock` sin IO; `app/core/runtime_flags.py` la usa para sincronizar `KardexConfig.letInvoiceWithNegative`.
 - **`core/policies/receipts/receipt_payment_policy.py`:** `ReceiptPaymentPolicy.evaluate(receipt)` devuelve `ReceiptPaymentDecision(allowed, reason)`; `validate_receipt_payment` queda como wrapper que lanza `InvalidOperation`.
 - **`core/policies/invoices/invoice_cancellation_policy.py`:** `InvoiceCancellationPolicy.header_decision`, `shift_decision`, `devolutions_decision` y `credit_notes_decision` evalúan la anulación de facturas sin IO. Las constantes `ACTIVE_DEVOLUTION_STATUSES` y `ACTIVE_CREDIT_NOTE_STATUSES` viven aquí.
+- **`core/policies/invoices/invoice_totals_policy.py`:** `InvoiceTotalsPolicy.calculate` reparte centavos entre líneas y cabecera. Es una policy de cálculo puro, no una decisión de permiso; ver [`../invoice_totals_policy.md`](../invoice_totals_policy.md).
 - **`core/policies/receipts/receipt_cancellation_policy.py`:** `ReceiptCancellationPolicy.header_decision`, `shift_decision` y `applied_invoice_decision` cubren anulación de recibos y facturas aplicadas.
 - **`core/policies/decisions/cancellation_decision.py`:** `CancellationDecision(allowed, reason)` es la decisión compartida por ambas policies de anulación; el barrel `core/policies/__init__.py` reexporta todas las policies y decisiones. Las policies internas importan las decisiones desde su módulo específico (por ejemplo, `kardex.core.policies.decisions.cancellation_decision`) para evitar ciclos.
 - **Contrato de decisión:** `ReceiptPaymentDecision` y `CancellationDecision` exigen `reason` no vacío cuando `allowed=False`.

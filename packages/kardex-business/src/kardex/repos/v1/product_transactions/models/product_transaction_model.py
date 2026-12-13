@@ -22,6 +22,7 @@ TransactionSubType = Literal[
 class BaseProductTransaction(BaseModel):
     documentId: str
     docNumber: str
+    hasDocument: bool = True
     type: TransactionType
     subtype: TransactionSubType
     productId: str
