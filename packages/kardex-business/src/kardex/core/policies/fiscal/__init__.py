@@ -6,6 +6,14 @@ from .fiscal_policy import (
     InvoiceTemplateDecision,
     InvoiceTemplateKind,
 )
+from .fiscal_sales_report_policy import (
+    FiscalSalesDocumentType,
+    FiscalSalesReport,
+    FiscalSalesReportPolicy,
+    FiscalSalesReportRow,
+    FiscalSalesReportSummary,
+    FiscalSalesRowStatus,
+)
 from .honduras_sar_models import (
     HondurasBuyerIdType,
     HondurasBuyerType,
@@ -27,6 +35,12 @@ __all__ = [
     "FiscalInvoiceTemplatePolicy",
     "FiscalPolicy",
     "FiscalRegimeEnum",
+    "FiscalSalesDocumentType",
+    "FiscalSalesReport",
+    "FiscalSalesReportPolicy",
+    "FiscalSalesReportRow",
+    "FiscalSalesReportSummary",
+    "FiscalSalesRowStatus",
     "HondurasBuyerIdType",
     "HondurasBuyerType",
     "HondurasClientFiscalProps",

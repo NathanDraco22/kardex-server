@@ -17,7 +17,11 @@ class CreditNotePolicy:
     """
 
     def amount_request_decision(
-        self, doc: CreateCreditNote, *, sale_client_id: str
+        self,
+        doc: CreateCreditNote,
+        *,
+        sale_client_id: str,
+        require_original_invoice: bool = False,
     ) -> PolicyDecision:
         """Valida una solicitud de nota de crédito por monto."""
         if doc.clientId == sale_client_id:
@@ -38,6 +42,14 @@ class CreditNotePolicy:
                     "by amount."
                 ),
             )
+        if require_original_invoice and not doc.originalInvoiceId:
+            return PolicyDecision(
+                allowed=False,
+                reason=(
+                    "En régimen fiscal, las notas de crédito por monto requieren "
+                    "una factura original."
+                ),
+            )
         return PolicyDecision(allowed=True)
 
     def devolution_request_decision(self, doc: CreateCreditNote) -> PolicyDecision:
@@ -49,14 +61,16 @@ class CreditNotePolicy:
             )
         return PolicyDecision(allowed=True)
 
-    def devolution_invoice_decision(self, invoice: InvoiceInDb) -> PolicyDecision:
+    def devolution_invoice_decision(
+        self, invoice: InvoiceInDb, *, is_fiscal_enabled: bool = False
+    ) -> PolicyDecision:
         """Valida que la factura original admita una nota de crédito por devolución."""
         if invoice.status == "cancelled":
             return PolicyDecision(
                 allowed=False,
                 reason="Cannot create a credit note for a cancelled invoice.",
             )
-        if invoice.paymentType != "credit":
+        if not is_fiscal_enabled and invoice.paymentType != "credit":
             return PolicyDecision(
                 allowed=False,
                 reason=(
@@ -64,6 +78,42 @@ class CreditNotePolicy:
                     "Use devolutions for cash invoices."
                 ),
             )
+        return PolicyDecision(allowed=True)
+
+    def fiscal_original_invoice_decision(
+        self, invoice: InvoiceInDb, *, expected_regime: str
+    ) -> PolicyDecision:
+        """Valida que la factura origen sea un documento fiscal emitido del régimen activo."""
+        if invoice.fiscalData is None:
+            return PolicyDecision(
+                allowed=False,
+                reason="La factura original no cuenta con datos fiscales.",
+            )
+        if invoice.fiscalData.regime != expected_regime:
+            return PolicyDecision(
+                allowed=False,
+                reason=(
+                    "La factura original no pertenece al régimen fiscal activo "
+                    f"({expected_regime})."
+                ),
+            )
+        if invoice.fiscalData.fiscalStatus != "issued":
+            return PolicyDecision(
+                allowed=False,
+                reason="La factura original debe tener estado fiscal emitido.",
+            )
+        if not (invoice.fiscalData.fiscalNumber or "").strip():
+            return PolicyDecision(
+                allowed=False,
+                reason="La factura original no tiene número fiscal asignado.",
+            )
+        if expected_regime == "hondurasSar":
+            cai = (invoice.fiscalData.props or {}).get("cai")
+            if not isinstance(cai, str) or not cai.strip():
+                return PolicyDecision(
+                    allowed=False,
+                    reason="La factura original no tiene un CAI válido.",
+                )
         return PolicyDecision(allowed=True)
 
     def devolution_items_decision(self, doc: CreateCreditNote) -> PolicyDecision:
@@ -100,7 +150,7 @@ class CreditNotePolicy:
         return PolicyDecision(allowed=True)
 
     def reversal_decision(self, credit_note: CreditNoteInDb) -> PolicyDecision:
-        """Valida que la nota pueda revertirse y eliminarse."""
+        """Valida que la nota pueda revertirse y eliminarse o anularse."""
         if credit_note.status == "applied":
             return PolicyDecision(
                 allowed=False,
@@ -108,6 +158,11 @@ class CreditNotePolicy:
                     "No se puede eliminar una nota de crédito que ya fue aplicada "
                     "en un recibo de pago."
                 ),
+            )
+        if credit_note.status == "cancelled":
+            return PolicyDecision(
+                allowed=False,
+                reason="La nota de crédito ya se encuentra anulada.",
             )
         return PolicyDecision(allowed=True)
 

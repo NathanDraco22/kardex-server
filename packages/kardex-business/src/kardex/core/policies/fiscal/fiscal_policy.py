@@ -93,6 +93,31 @@ class FiscalPolicy:
         """Indica si se permite redondear hacia arriba los totales de factura."""
         return not self.is_fiscal_enabled
 
+    @property
+    def allows_mixed_payments(self) -> bool:
+        """Indica si se permiten pagos combinados (bloqueados en modo fiscal)."""
+        return not self.is_fiscal_enabled
+
+    @property
+    def allows_devolutions(self) -> bool:
+        """Indica si se permiten devoluciones directas (bloqueadas en modo fiscal)."""
+        return not self.is_fiscal_enabled
+
+    @property
+    def locked_currency_code(self) -> str | None:
+        """Código de moneda obligatorio para el régimen fiscal activo, o `None`."""
+        if (
+            self.is_fiscal_enabled
+            and self.regime == FiscalRegimeEnum.HONDURAS_SAR
+        ):
+            return "HNL"
+        return None
+
+    @property
+    def allows_currency_change(self) -> bool:
+        """Indica si se permite cambiar la moneda principal libremente."""
+        return self.locked_currency_code is None
+
 
 class FiscalInvoiceTemplatePolicy:
     """Resuelve la plantilla de factura según datos fiscales o vista previa."""

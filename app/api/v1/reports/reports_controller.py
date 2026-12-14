@@ -22,6 +22,8 @@ from kardex.repos.v1.common.models import (
     InventoryBranchDetail,
     CommercialBranchDetail,
 )
+from kardex.core.policies.fiscal import FiscalSalesReport
+from kardex.core.report_manager.fiscal_sales_report import get_fiscal_sales_report
 from kardex.core.report_manager.report_manager import ReportManager
 
 from kardex.repos.v1.common.filter_params import (
@@ -435,6 +437,23 @@ class ReportsController:
             "total": int(result.get("total", 0)),
             "count": int(result.get("count", 0)),
         }
+
+    async def get_fiscal_sales_report(
+        self,
+        *,
+        start_date: int | None = None,
+        end_date: int | None = None,
+        branch_id: str | None = None,
+        document_type: str | None = None,
+        include_invalidated: bool = True,
+    ) -> FiscalSalesReport:
+        return await get_fiscal_sales_report(
+            start_date=start_date,
+            end_date=end_date,
+            branch_id=branch_id,
+            document_type=document_type,
+            include_invalidated=include_invalidated,
+        )
 
 
 reports_controller = ReportsController(

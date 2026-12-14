@@ -1,5 +1,6 @@
 from fastapi import HTTPException, status
 from core.runtime_flags import sync_negative_stock_flag
+from kardex.core.policies.fiscal import FiscalPolicy
 from kardex.repos.v1.app_settings import (
     CreateAppSetting,
     UpdateAppSetting,
@@ -7,6 +8,7 @@ from kardex.repos.v1.app_settings import (
     AppSettingsRepository,
     AppSettingsDataSource,
 )
+from kardex.tools import InvalidOperation
 from kardex.tools.app_settings_tool import AppSettingsTool
 from responses.v1 import ListResponse
 
@@ -43,6 +45,33 @@ class AppSettingsController:
     async def update_app_setting_by_id(
         self, app_setting_id: str, body: UpdateAppSetting
     ) -> AppSettingInDb:
+        existing = await self.app_settings_repo.get_app_setting_by_id(app_setting_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="AppSetting not found",
+            )
+
+        effective_fiscal = (
+            existing.fiscal.model_copy(
+                update=body.fiscal.model_dump(exclude_none=True)
+            )
+            if body.fiscal is not None
+            else existing.fiscal
+        )
+        locked_currency = FiscalPolicy(effective_fiscal).locked_currency_code
+        if locked_currency is not None:
+            if body.currency is not None and body.currency != locked_currency:
+                raise InvalidOperation(
+                    f"En Honduras SAR la moneda principal debe ser Lempiras ({locked_currency})."
+                )
+            if (
+                body.currency is None
+                and existing.currency != locked_currency
+                and locked_currency == "HNL"
+            ):
+                body = body.model_copy(update={"currency": "HNL"})
+
         updated = await self.app_settings_repo.update_app_setting_by_id(
             app_setting_id, body
         )

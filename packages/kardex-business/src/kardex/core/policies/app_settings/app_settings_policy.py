@@ -78,6 +78,15 @@ class AppSettingsPolicy:
         return self._settings.roundUpInvoiceTotals
 
     @property
+    def use_mixed_payments(self) -> bool:
+        """Indica si los pagos combinados están habilitados."""
+        if not self.fiscal_policy.allows_mixed_payments:
+            return False
+        if self._settings is None:
+            return False
+        return self._settings.useMixedPayments
+
+    @property
     def allows_cancellations_outside_shift(self) -> bool:
         """Indica si se permite anular documentos de turnos ya cerrados."""
         if self._settings is None:

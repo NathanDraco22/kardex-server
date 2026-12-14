@@ -124,12 +124,40 @@ async def approve_credit_note(
                     )
                     if orig_raw is not None:
                         original_invoice = InvoiceInDb.model_validate(orig_raw)
+                        if original_invoice.status == "cancelled":
+                            raise InvalidOperation(
+                                "Cannot approve a credit note for a cancelled invoice."
+                            )
+                        orig_fiscal_decision = (
+                            CreditNotePolicy().fiscal_original_invoice_decision(
+                                original_invoice,
+                                expected_regime=policy.fiscal_policy.regime.value,
+                            )
+                        )
+                        if not orig_fiscal_decision.allowed:
+                            raise InvalidOperation(
+                                cast(str, orig_fiscal_decision.reason)
+                            )
                 fiscal_data = await provider.prepare_credit_note_on_approval(
                     credit_note,
                     original_invoice=original_invoice,
                     session=session,
                 )
                 update_data["fiscalData"] = fiscal_data.model_dump()
+                if (
+                    not policy.fiscal_policy.prices_include_tax
+                    and credit_note.type == "devolution"
+                    and credit_note.returnedItems
+                ):
+                    tb = fiscal_data.taxBreakdown
+                    net_total = (
+                        sum(line.baseAmount for line in tb.taxLines)
+                        + tb.exemptAmount
+                        + tb.exoneratedAmount
+                        + tb.nonSubjectAmount
+                        + tb.zeroRateAmount
+                    )
+                    update_data["amount"] = net_total + tb.totalTax
 
             await credit_note_col.update_credit_note_fields_by_id(
                 credit_note_id, update_data, session=session

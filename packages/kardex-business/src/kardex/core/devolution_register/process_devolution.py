@@ -1,6 +1,7 @@
 from typing import Tuple, List
 
 from kardex.core.inventory import fetch_product_types_map
+from kardex.core.policies.fiscal import FiscalPolicy
 from kardex.repos.v1.devolutions import DevolutionInDb, DevolutionStatus
 from kardex.repos.v1.product_accounts import ProductAccountInDb
 from kardex.repos.v1.product_transactions import ProductTransactionInDb
@@ -9,8 +10,19 @@ from kardex.services.mongo_collections.v1 import (
     ProductAccountsCollection,
     ProductTransactionsCollection,
 )
-from kardex.tools import UuidTool, TimeTools
+from kardex.tools import InvalidOperation, UuidTool, TimeTools
+from kardex.tools.app_settings_tool import AppSettingsTool
 from kardex.services import MongoService
+
+
+async def ensure_devolutions_allowed() -> None:
+    """Rechaza devoluciones directas cuando el régimen fiscal está activo."""
+    settings = await AppSettingsTool().get_current_app_settings()
+    if settings is not None and not FiscalPolicy(settings.fiscal).allows_devolutions:
+        raise InvalidOperation(
+            "Las devoluciones directas no están permitidas con el régimen fiscal activo. "
+            "Debe emitir una Nota de Crédito."
+        )
 
 
 async def process_devolution(
@@ -23,6 +35,7 @@ async def process_devolution(
     3. Guarda el documento de la devolución.
     4. Crea las transacciones de producto y de cliente para el Kardex.
     """
+    await ensure_devolutions_allowed()
     mongo_client = MongoService().client
     devolution_col = DevolutionsCollection.get_instance()
     prd_account_col = ProductAccountsCollection.get_instance()
@@ -107,6 +120,7 @@ async def process_anon_devolution(
     2. Guarda las transacciones de producto para el Kardex.
     3. Actualiza el estado de la devolución a "confirmed".
     """
+    await ensure_devolutions_allowed()
     mongo_client = MongoService().client
     devolution_col = DevolutionsCollection.get_instance()
     prd_account_col = ProductAccountsCollection.get_instance()

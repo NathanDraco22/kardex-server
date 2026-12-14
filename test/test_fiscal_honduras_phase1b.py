@@ -466,6 +466,11 @@ async def test_approve_and_reverse_credit_note_integration() -> None:
 
     rev_update_call = mock_cn_col.update_credit_note_fields_by_id.call_args
     assert rev_update_call is not None
-    assert rev_update_call.args[1] == {"fiscalData.fiscalStatus": "invalidated"}
+    assert rev_update_call.args[1] == {
+        "status": "cancelled",
+        "fiscalData.fiscalStatus": "invalidated",
+    }
+    mock_cn_col.delete_credit_note_by_id_with_session.assert_not_awaited()
+    assert reversed_cn.status == "cancelled"
     assert reversed_cn.fiscalData is not None
     assert reversed_cn.fiscalData.fiscalStatus == "invalidated"

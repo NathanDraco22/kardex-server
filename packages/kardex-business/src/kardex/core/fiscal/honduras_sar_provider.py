@@ -61,18 +61,15 @@ class HondurasSarProvider:
     ) -> None:
         fiscal_data = create_invoice.fiscalData
         if fiscal_data is None:
-            fiscal_data = InvoiceFiscalData(
-                country="HN",
-                regime="hondurasSar",
-                documentType="01",
-            )
-        else:
-            if not fiscal_data.country or fiscal_data.country == "NONE":
-                fiscal_data.country = "HN"
-            if not fiscal_data.regime or fiscal_data.regime == "none":
-                fiscal_data.regime = "hondurasSar"
-            if not fiscal_data.documentType:
-                fiscal_data.documentType = "01"
+            fiscal_data = InvoiceFiscalData()
+
+        # H-13 / H-06: El servidor sella siempre país, régimen, tipo de documento
+        # y moneda legal (Lempiras - HNL) ignorando overrides del cliente.
+        fiscal_data.country = "HN"
+        fiscal_data.regime = "hondurasSar"
+        fiscal_data.documentType = "01"
+        fiscal_data.currencyCode = "HNL"
+        fiscal_data.exchangeRateAtIssue = None
 
         try:
             props = HondurasSarProps.model_validate(fiscal_data.props)
@@ -227,18 +224,23 @@ class HondurasSarProvider:
 
         is_exonerated = buyer_type == "exonerated"
         default_tax_rate = self._resolve_default_tax_rate()
-        tax_policy = HondurasSarTaxPolicy(
-            prices_include_tax=True,
-            default_tax_rate=default_tax_rate,
-        )
 
         if credit_note.type == "devolution" and credit_note.returnedItems:
+            tax_policy = HondurasSarTaxPolicy(
+                prices_include_tax=self._fiscal_policy.prices_include_tax,
+                default_tax_rate=default_tax_rate,
+            )
             tax_breakdown, _ = tax_policy.calculate_breakdown(
                 credit_note.returnedItems,
                 invoice_discount=0,
                 is_exonerated=is_exonerated,
             )
         else:
+            # En NC por monto, credit_note.amount ya representa el monto total a acreditar.
+            tax_policy = HondurasSarTaxPolicy(
+                prices_include_tax=True,
+                default_tax_rate=default_tax_rate,
+            )
             synthetic_item = SaleItem(
                 product=ProductItem(
                     id="credit-note-amount",
@@ -324,6 +326,8 @@ class HondurasSarProvider:
             documentType="06",
             fiscalStatus="issued",
             fiscalNumber=fiscal_number,
+            currencyCode="HNL",
+            exchangeRateAtIssue=None,
             taxBreakdown=tax_breakdown,
             props=hn_props.model_dump(),
         )

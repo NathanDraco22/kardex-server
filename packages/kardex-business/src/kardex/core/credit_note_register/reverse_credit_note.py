@@ -71,17 +71,21 @@ async def reverse_credit_note(credit_note_id: str) -> CreditNoteInDb:
                     document_id=credit_note_id, session=session
                 )
 
-            # 2. Marcar estado fiscal como invalidado si aplica y eliminar la nota de crédito
+            # 2. Si es fiscal, conservar registro (anular + invalidar); si no, eliminar físicamente
             if credit_note.fiscalData is not None:
                 await credit_note_col.update_credit_note_fields_by_id(
                     credit_note_id,
-                    {"fiscalData.fiscalStatus": "invalidated"},
+                    {
+                        "status": "cancelled",
+                        "fiscalData.fiscalStatus": "invalidated",
+                    },
                     session=session,
                 )
+                credit_note.status = "cancelled"
                 credit_note.fiscalData.fiscalStatus = "invalidated"
-
-            await credit_note_col.delete_credit_note_by_id_with_session(
-                credit_note_id=credit_note_id, session=session
-            )
+            else:
+                await credit_note_col.delete_credit_note_by_id_with_session(
+                    credit_note_id=credit_note_id, session=session
+                )
 
     return credit_note

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from kardex.core.counter_manager.counter_manager import CounterManager
+from kardex.core.policies.fiscal import FiscalPolicy
 from kardex.core.policies.invoices.mixed_payment_policy import (
     MixedPaymentDecision,
     MixedPaymentPolicy,
@@ -18,6 +19,10 @@ from kardex.tools.app_settings_tool import AppSettingsTool
 async def ensure_mixed_payments_enabled() -> None:
     """Valida que los pagos combinados estén habilitados en AppSettings."""
     settings = await AppSettingsTool().get_current_app_settings()
+    if settings is not None and not FiscalPolicy(settings.fiscal).allows_mixed_payments:
+        raise InvalidOperation(
+            "Los pagos combinados no están permitidos cuando el régimen fiscal está activo."
+        )
     if settings is None or not settings.useMixedPayments:
         raise InvalidOperation(
             "Los pagos combinados no están habilitados en la configuración."

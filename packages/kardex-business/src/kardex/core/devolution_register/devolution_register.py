@@ -27,7 +27,11 @@ from kardex.core.shift_register.validate_shift_link import validate_shift_link
 from kardex.tools import InvalidOperation, BranchNotFound, ClientNotFound, ProductNotFound
 
 
-from .process_devolution import process_devolution, process_anon_devolution
+from .process_devolution import (
+    ensure_devolutions_allowed,
+    process_anon_devolution,
+    process_devolution,
+)
 
 
 def _ensure_allowed(decision: PolicyDecision) -> None:
@@ -88,6 +92,7 @@ class DevolutionRegister:
 
     async def create_devolution(self, body: CreateDevolution) -> DevolutionInDb:
         """Valida y crea una nueva devolución en estado open."""
+        await ensure_devolutions_allowed()
         await validate_shift_link(body.shiftId, body.branchId)
         payment_type = await self._validate_invoice_and_items(
             branch_id=body.branchId,
@@ -101,6 +106,7 @@ class DevolutionRegister:
 
     async def confirm_devolution(self, devolution_id: str) -> DevolutionInDb:
         """Procesa una devolución para un cliente específico."""
+        await ensure_devolutions_allowed()
 
         devolution = await self.devolutions_repo.get_devolution_by_id(devolution_id)
         if devolution is None:
@@ -118,6 +124,7 @@ class DevolutionRegister:
         self, devolution_id: str
     ) -> Tuple[DevolutionInDb, List[ProductAccountInDb]]:
         """Procesa una devolución anónima (sin cliente)."""
+        await ensure_devolutions_allowed()
 
         devolution = await self.devolutions_repo.get_devolution_by_id(devolution_id)
         if devolution is None:
