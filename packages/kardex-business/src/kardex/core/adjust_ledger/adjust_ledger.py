@@ -26,12 +26,10 @@ from kardex.repos.v1.product_accounts import (
 from kardex.repos.v1.products import ProductsRepository, ProductsDataSource
 
 from kardex.tools import BranchesTool, InsufficientBalanceError, DocumentAlreadyExists, BranchNotFound, ProductNotFound, InvalidOperation
+from kardex.tools.tenant_locks import acquire_tenant_lock
 
 from .process_adjust_entry import process_adjust_entry
 from .process_adjust_exit import process_adjust_exit
-
-
-adjust_mutex = asyncio.Lock()
 
 
 class AdjustLedgerManager:
@@ -70,10 +68,7 @@ class AdjustLedgerManager:
         # B. Validar Referencias
         await self._validate_document(create_adjust_doc)
 
-        loocked = False
-        await asyncio.wait_for(adjust_mutex.acquire(), timeout=7)
-        loocked = True
-        try:
+        async with acquire_tenant_lock("adjust"):
             max_retries = 3
             for _ in range(max_retries):
                 try:
@@ -85,15 +80,16 @@ class AdjustLedgerManager:
                     if e.code == 112:
                         await asyncio.sleep(0.3)
                     else:
-                        raise InvalidOperation("Error processing adjustment entry \n" + str(e))
+                        raise InvalidOperation(
+                            "Error processing adjustment entry \n" + str(e)
+                        )
 
                 except Exception as e:
-                    raise InvalidOperation("Error processing adjustment entry \n" + str(e))
+                    raise InvalidOperation(
+                        "Error processing adjustment entry \n" + str(e)
+                    )
 
             raise InvalidOperation("Server is too busy, try again later")
-        finally:
-            if loocked:
-                adjust_mutex.release()
 
     # ---------------------------------------------------------
     # 2. REGISTRAR AJUSTE DE SALIDA (MERMA / PÉRDIDA)
@@ -111,10 +107,7 @@ class AdjustLedgerManager:
         # B. Validar Referencias
         await self._validate_document(create_adjust_doc)
 
-        loocked = False
-        await asyncio.wait_for(adjust_mutex.acquire(), timeout=7)
-        loocked = True
-        try:
+        async with acquire_tenant_lock("adjust"):
             # C. Ejecutar con Reintentos
             max_retries = 3
             for _ in range(max_retries):
@@ -130,15 +123,16 @@ class AdjustLedgerManager:
                     if e.code == 112:
                         await asyncio.sleep(0.3)
                     else:
-                        raise InvalidOperation("Error processing adjustment exit \n" + str(e))
+                        raise InvalidOperation(
+                            "Error processing adjustment exit \n" + str(e)
+                        )
 
                 except Exception as e:
-                    raise InvalidOperation("Error processing adjustment exit \n" + str(e))
+                    raise InvalidOperation(
+                        "Error processing adjustment exit \n" + str(e)
+                    )
 
             raise InvalidOperation("Server is too busy, try again later")
-        finally:
-            if loocked:
-                adjust_mutex.release()
 
     # ---------------------------------------------------------
     # VALIDACIONES COMUNES

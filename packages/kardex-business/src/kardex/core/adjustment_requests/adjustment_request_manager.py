@@ -2,7 +2,6 @@ import asyncio
 
 from pymongo.errors import OperationFailure
 
-from kardex.core.adjust_ledger.adjust_ledger import adjust_mutex
 from kardex.repos.v1.adjustment_requests import (
     AdjustmentRequestInDb,
     AdjustmentRequestsDataSource,
@@ -15,6 +14,7 @@ from kardex.tools import (
     InvalidOperation,
     KardexException,
 )
+from kardex.tools.tenant_locks import acquire_tenant_lock
 
 from .process_adjustment_request import process_adjustment_request
 
@@ -60,11 +60,7 @@ class AdjustmentRequestManager:
         if not any(item.difference != 0 for item in adjustment_request.items):
             raise InvalidOperation("ADJUSTMENT_REQUEST_WITHOUT_DIFFERENCES")
 
-        locked = False
-        await asyncio.wait_for(adjust_mutex.acquire(), timeout=7)
-        locked = True
-
-        try:
+        async with acquire_tenant_lock("adjust"):
             max_retries = 3
 
             for _ in range(max_retries):
@@ -100,10 +96,6 @@ class AdjustmentRequestManager:
                     )
 
             raise InvalidOperation("Server is too busy, try again later")
-
-        finally:
-            if locked:
-                adjust_mutex.release()
 
     async def cancel(
         self,

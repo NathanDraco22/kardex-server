@@ -28,8 +28,7 @@ from .process_invoice import (
     process_anon_invoice,
 )
 from kardex.tools.app_settings_tool import AppSettingsTool
-
-invoice_mutex = asyncio.Lock()
+from kardex.tools.tenant_locks import acquire_tenant_lock
 
 
 class InvoiceRegister:
@@ -79,30 +78,18 @@ class InvoiceRegister:
     ) -> tuple[InvoiceInDb, ClientInDb]:
         if create_invoice.clientId == SALE_CLIENT_ID:
             raise InvalidOperation("Use the anonymous invoice endpoint for this client.")
-        looked = False
-        try:
-            await asyncio.wait_for(invoice_mutex.acquire(), timeout=7)
-            looked = True
+        async with acquire_tenant_lock("invoice"):
             return await self._register_transaction(create_invoice, process_invoice)
-        finally:
-            if looked:
-                invoice_mutex.release()
 
     async def regis_anon_invoice(
         self, create_invoice: CreateInvoice
     ) -> tuple[InvoiceInDb, list[ProductAccountInDb]]:
         if create_invoice.clientId != SALE_CLIENT_ID:
             raise InvalidOperation("Invalid client ID for anonymous invoice.")
-        looked = False
-        try:
-            await asyncio.wait_for(invoice_mutex.acquire(), timeout=7)
-            looked = True
+        async with acquire_tenant_lock("invoice"):
             return await self._register_transaction(
                 create_invoice, process_anon_invoice
             )
-        finally:
-            if looked:
-                invoice_mutex.release()
 
     async def _validate_document(self, doc: CreateInvoice):
         branch = BranchesTool().get_branch_by_id(doc.branchId)

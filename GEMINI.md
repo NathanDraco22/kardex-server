@@ -1,5 +1,23 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-14 (Locks de facturación y ajustes con alcance por tenant)
+
+### Objetivo
+Hacer que los mutex que serializan facturación y ajustes sean por tenant en despliegues multi-tenant, sin cambiar el comportamiento actual de `main` (single-tenant).
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/tools/tenant_locks.py`** (nuevo): registro de `asyncio.Lock` con clave tupla `(namespace, nickname normalizado con strip+lower)`; sin contexto usa `__single_tenant__`, preservando el lock único previo. `get_tenant_lock(namespace)` devuelve el lock y `acquire_tenant_lock(namespace, timeout=7)` es un context manager async que libera el lock al salir y traduce el `TimeoutError` a `InvalidOperation("Server is too busy, please try again later")`. `reset_tenant_locks()` queda para pruebas.
+- **`core/invoice_register/invoice_register.py`**: eliminados `invoice_mutex` y la bandera manual `looked`; `regis_invoice` y `regis_anon_invoice` usan `async with acquire_tenant_lock("invoice")`.
+- **`core/adjust_ledger/adjust_ledger.py`** y **`core/adjustment_requests/adjustment_request_manager.py`**: eliminados `adjust_mutex` y las banderas `loocked`/`locked`; usan `async with acquire_tenant_lock("adjust")` conservando los reintentos ante WriteConflict (código 112).
+- **`test/test_tenant_locks.py`** (nuevo): lock único sin contexto, aislamiento por tenant y namespace, normalización de nickname, no-bloqueo entre tenants y serialización con timeout traducido a `InvalidOperation` para coroutines del mismo tenant.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_tenant_locks.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_tenant_locks.py -q`: `6 passed`
+- `pytest -q`: `1050 passed, 2 failed`; los 2 fallos son preexistentes de `test_discord_service.py` (`Neptuno App` vs `Kardex`), ajenos a este cambio.
+- Sin commit. Rama `main`; pendiente de merge a `production` y `lite-multi-tenant`.
+
 ## Fecha: 2026-12-13 (Variantes de Producto: ajustes de seguridad pre-despliegue y fix de `product_sale_profiles`)
 
 ### Objetivo
