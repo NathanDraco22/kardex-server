@@ -11,8 +11,6 @@ from .models.product_model import (
     ProductInDbInBranch,
     CreateProductWithData,
 )
-from kardex.core.counter_manager.counter_manager import CounterManager
-from kardex.core.policies.app_settings import AppSettingsPolicy
 from kardex.repos.v1.product_sale_profiles.models.product_sale_profile_model import (
     PROFILE_PRICE_KEYS,
 )
@@ -21,17 +19,13 @@ from kardex.core.product_register.process_create_product_with_variants import (
     process_bulk_update_variant_prices,
     process_create_product_with_variants,
 )
-from kardex.kardex_config import KardexConfig, kardexCtx
+from kardex.kardex_config import kardexCtx
 from kardex.tools import (
     BranchNotFound,
     BranchesTool,
     InvalidOperation,
     ProductNotFound,
-    UuidTool,
-    TimeTools,
-    generate_prefixes,
 )
-from kardex.tools.app_settings_tool import AppSettingsTool
 from kardex.lite.core.product_register.process_create_product import process_create_product
 from kardex.core.product_register.process_create_product_with_data import (
     process_create_product_with_data,
@@ -109,28 +103,7 @@ class ProductsRepository:
             return await create_branch_scoped_product(create_product)
 
         create_product.branchId = None
-        if KardexConfig().createFullProductProfile:
-            return await process_create_product(create_product)
-
-        app_settings = await AppSettingsTool().get_current_app_settings()
-        if AppSettingsPolicy(app_settings).use_purchase_entries:
-            return await process_create_product(create_product)
-
-        if not create_product.code:
-            create_product.code = await CounterManager().next_product_number()
-
-        new_product = ProductInDb(
-            id=UuidTool.generate_uuid(),
-            createdAt=TimeTools.get_now_in_milliseconds(),
-            **create_product.model_dump(),
-        )
-
-        new_product_data = new_product.model_dump()
-        new_product_data["searchPrefixes"] = generate_prefixes(new_product_data["name"])
-
-        result = await self.products_ds.create_product(new_product_data)
-
-        return ProductInDb.model_validate(result)
+        return await process_create_product(create_product)
 
     async def create_product_with_data(
         self, body: CreateProductWithData

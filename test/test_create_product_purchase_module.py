@@ -4,10 +4,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from kardex.kardex_config import KardexConfig
-from kardex.repos.v1.app_settings.models.app_setting_model import (
-    AppSettingInDb,
-    PurchaseEntrySettings,
-)
 from kardex.repos.v1.products.models.product_model import CreateProduct, ProductInDb
 from kardex.repos.v1.products.products_repository import ProductsRepository
 from kardex.lite.core.product_register.process_create_product import (
@@ -41,7 +37,7 @@ def _sample_create_product() -> CreateProduct:
 
 
 @pytest.mark.asyncio
-async def test_create_product_delegates_to_process_when_purchase_entries_enabled():
+async def test_create_product_always_delegates_to_process_for_item():
     body = _sample_create_product()
     ds = MagicMock()
     ds.create_product = AsyncMock()
@@ -52,70 +48,19 @@ async def test_create_product_delegates_to_process_when_purchase_entries_enabled
         createdAt=1700000000000,
         **body.model_dump(),
     )
-    settings = AppSettingInDb(
-        id="settings-1",
-        createdAt=1700000000000,
-        purchaseEntries=PurchaseEntrySettings(enabled=True),
-    )
 
     prev_flag = KardexConfig().createFullProductProfile
     KardexConfig().createFullProductProfile = False
     try:
-        with (
-            patch(
-                "kardex.repos.v1.products.products_repository.AppSettingsTool"
-            ) as mock_settings_tool,
-            patch(
-                "kardex.repos.v1.products.products_repository.process_create_product",
-                new=AsyncMock(return_value=expected),
-            ) as mock_process,
-        ):
-            mock_settings_tool.return_value.get_current_app_settings = AsyncMock(
-                return_value=settings
-            )
+        with patch(
+            "kardex.repos.v1.products.products_repository.process_create_product",
+            new=AsyncMock(return_value=expected),
+        ) as mock_process:
             result = await repo.create_product(body)
 
         assert result == expected
         mock_process.assert_awaited_once_with(body)
         ds.create_product.assert_not_awaited()
-    finally:
-        KardexConfig().createFullProductProfile = prev_flag
-
-
-@pytest.mark.asyncio
-async def test_create_product_only_creates_product_when_purchase_entries_disabled():
-    body = _sample_create_product()
-    ds = MagicMock()
-    ds.create_product = AsyncMock(side_effect=lambda data: data)
-    repo = ProductsRepository(products_ds=ds)
-
-    settings = AppSettingInDb(
-        id="settings-1",
-        createdAt=1700000000000,
-        purchaseEntries=PurchaseEntrySettings(enabled=False),
-    )
-
-    prev_flag = KardexConfig().createFullProductProfile
-    KardexConfig().createFullProductProfile = False
-    try:
-        with (
-            patch(
-                "kardex.repos.v1.products.products_repository.AppSettingsTool"
-            ) as mock_settings_tool,
-            patch(
-                "kardex.repos.v1.products.products_repository.process_create_product",
-                new=AsyncMock(),
-            ) as mock_process,
-        ):
-            mock_settings_tool.return_value.get_current_app_settings = AsyncMock(
-                return_value=settings
-            )
-            result = await repo.create_product(body)
-
-        assert result.name == "Producto Prueba"
-        assert result.code == "PROD-001"
-        mock_process.assert_not_awaited()
-        ds.create_product.assert_awaited_once()
     finally:
         KardexConfig().createFullProductProfile = prev_flag
 

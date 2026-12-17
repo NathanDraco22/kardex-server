@@ -1,5 +1,19 @@
 # Contexto de Conversación - Code Review Transfer Optimization
 
+## Fecha: 2026-12-15 (Creación siempre completa de cuentas y perfiles en sucursales para productos `item`)
+
+### Objetivo
+Garantizar que al crear un producto inventariable (`productType == "item"`) vía `POST /api/v1/products`, se creen siempre su `ProductAccount` y `ProductSaleProfile` en `0` en todas las sucursales, evitando que productos creados con costo `0`, precio `0` y stock `0` queden ocultos en los buscadores por sucursal (entradas, compras, ajustes y terminal).
+
+### Resumen Técnico
+- **`packages/kardex-business/src/kardex/repos/v1/products/products_repository.py`**: `ProductsRepository.create_product` delega siempre en `process_create_product(create_product)` para `productType == "item"`, sin condicionar a `KardexConfig().createFullProductProfile` ni `AppSettingsPolicy.use_purchase_entries`. Limpiados imports no usados.
+- **`test/test_create_product_purchase_module.py`**: actualizado el caso de prueba a `test_create_product_always_delegates_to_process_for_item` verificando la delegación aun con `createFullProductProfile=False`.
+
+### Verificación
+- `ruff check packages/kardex-business/src/kardex/ app/ test/test_create_product_purchase_module.py`: `All checks passed!`
+- `ty check`: `All checks passed!`
+- `pytest test/test_create_product_purchase_module.py test/test_product_types.py test/test_product_variants.py -q`: `84 passed`
+
 ## Fecha: 2026-12-14 (Locks de facturación y ajustes con alcance por tenant)
 
 ### Objetivo
